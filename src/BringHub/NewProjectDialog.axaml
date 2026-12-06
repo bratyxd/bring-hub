@@ -1,0 +1,99 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="BringHub.NewProjectDialog"
+        Title="New Bring Engine Project"
+        Width="540"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="avares://BringHub/Assets/bring-hub.ico"
+        Background="{StaticResource CanvasBrush}">
+
+  <Border Padding="24" BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="1">
+    <StackPanel Spacing="18">
+      <!-- Header -->
+      <StackPanel Spacing="4">
+        <TextBlock Text="Create New Bring Engine Project"
+                   FontSize="19"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBlock Text="Generates a ready-to-build .bproj, starter .blevel.json scene, and .bring-sdk.props."
+                   FontSize="12.5"
+                   Foreground="{StaticResource TextSecondaryBrush}" />
+      </StackPanel>
+
+      <!-- Project Name -->
+      <StackPanel Spacing="6">
+        <TextBlock Text="Project Name" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+        <TextBox x:Name="ProjectNameBox"
+                 Watermark="e.g. Star Runner"
+                 TextChanged="OnInputsChanged" />
+        <TextBlock x:Name="PreviewPathText"
+                   FontSize="11.5"
+                   Foreground="{StaticResource TextMutedBrush}"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+
+      <!-- Location -->
+      <StackPanel Spacing="6">
+        <TextBlock Text="Parent Folder" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox x:Name="LocationBox"
+                   Grid.Column="0"
+                   Watermark="Select folder..."
+                   TextChanged="OnInputsChanged" />
+          <Button Grid.Column="1"
+                  Classes="subtle"
+                  Content="Browse..."
+                  Click="OnBrowseLocationClick" />
+        </Grid>
+      </StackPanel>
+
+      <!-- Engine Version & Startup Workspace -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+        <StackPanel Grid.Column="0" Spacing="6">
+          <TextBlock Text="Bring Engine Version" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+          <ComboBox x:Name="VersionCombo" HorizontalAlignment="Stretch" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Spacing="6">
+          <TextBlock Text="Default Workspace" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+          <ComboBox x:Name="WorkspaceCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+            <ComboBoxItem Content="Level / Scene Placement (level)" Tag="level" />
+            <ComboBoxItem Content="VFX &amp; Look-Dev (vfx)" Tag="vfx" />
+            <ComboBoxItem Content="UI Layout Designer (ui)" Tag="ui" />
+          </ComboBox>
+        </StackPanel>
+      </Grid>
+
+      <!-- Validation Error -->
+      <Border x:Name="ErrorBanner"
+              IsVisible="False"
+              Background="{StaticResource DangerTintBrush}"
+              BorderBrush="#692A32"
+              BorderThickness="1"
+              CornerRadius="7"
+              Padding="12,8">
+        <TextBlock x:Name="ErrorText"
+                   Foreground="{StaticResource DangerTextBrush}"
+                   TextWrapping="Wrap"
+                   FontSize="12.5" />
+      </Border>
+
+      <!-- Footer -->
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="0,4,0,0">
+        <Button Grid.Column="1"
+                Classes="subtle"
+                Content="Cancel"
+                IsCancel="True"
+                Click="OnCancelClick" />
+        <Button x:Name="CreateButton"
+                Grid.Column="2"
+                Classes="primary"
+                Content="Create Project"
+                IsDefault="True"
+                Click="OnCreateClick" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

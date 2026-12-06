@@ -1,0 +1,274 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="BringHub.App"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <!-- Dark Studio Palette -->
+    <Color x:Key="CanvasColor">#14161D</Color>
+    <Color x:Key="SidebarColor">#101218</Color>
+    <Color x:Key="CardColor">#1C1F29</Color>
+    <Color x:Key="CardHoverColor">#222633</Color>
+    <Color x:Key="InputColor">#12141B</Color>
+    <Color x:Key="SubtleBorderColor">#262A38</Color>
+    <Color x:Key="StrongBorderColor">#343A4E</Color>
+
+    <Color x:Key="TextPrimaryColor">#F1F3F8</Color>
+    <Color x:Key="TextSecondaryColor">#9AA3B8</Color>
+    <Color x:Key="TextMutedColor">#697288</Color>
+
+    <Color x:Key="AmberColor">#E5A93B</Color>
+    <Color x:Key="AmberHoverColor">#F0B94F</Color>
+    <Color x:Key="AmberPressedColor">#CC9129</Color>
+    <Color x:Key="AmberTintColor">#2E2414</Color>
+
+    <Color x:Key="CyanColor">#3EC6E0</Color>
+    <Color x:Key="CyanTextColor">#7AE2F5</Color>
+    <Color x:Key="CyanTintColor">#152B33</Color>
+
+    <Color x:Key="GreenColor">#38C172</Color>
+    <Color x:Key="GreenTextColor">#6EE7A0</Color>
+    <Color x:Key="GreenTintColor">#142D20</Color>
+
+    <Color x:Key="DangerColor">#E05252</Color>
+    <Color x:Key="DangerTextColor">#F59B9B</Color>
+    <Color x:Key="DangerTintColor">#33191D</Color>
+
+    <SolidColorBrush x:Key="CanvasBrush" Color="{StaticResource CanvasColor}" />
+    <SolidColorBrush x:Key="SidebarBrush" Color="{StaticResource SidebarColor}" />
+    <SolidColorBrush x:Key="CardBrush" Color="{StaticResource CardColor}" />
+    <SolidColorBrush x:Key="CardHoverBrush" Color="{StaticResource CardHoverColor}" />
+    <SolidColorBrush x:Key="InputBrush" Color="{StaticResource InputColor}" />
+    <SolidColorBrush x:Key="SubtleBorderBrush" Color="{StaticResource SubtleBorderColor}" />
+    <SolidColorBrush x:Key="StrongBorderBrush" Color="{StaticResource StrongBorderColor}" />
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+
+    <SolidColorBrush x:Key="AmberBrush" Color="{StaticResource AmberColor}" />
+    <SolidColorBrush x:Key="AmberHoverBrush" Color="{StaticResource AmberHoverColor}" />
+    <SolidColorBrush x:Key="AmberPressedBrush" Color="{StaticResource AmberPressedColor}" />
+    <SolidColorBrush x:Key="AmberTintBrush" Color="{StaticResource AmberTintColor}" />
+
+    <SolidColorBrush x:Key="CyanBrush" Color="{StaticResource CyanColor}" />
+    <SolidColorBrush x:Key="CyanTextBrush" Color="{StaticResource CyanTextColor}" />
+    <SolidColorBrush x:Key="CyanTintBrush" Color="{StaticResource CyanTintColor}" />
+
+    <SolidColorBrush x:Key="GreenBrush" Color="{StaticResource GreenColor}" />
+    <SolidColorBrush x:Key="GreenTextBrush" Color="{StaticResource GreenTextColor}" />
+    <SolidColorBrush x:Key="GreenTintBrush" Color="{StaticResource GreenTintColor}" />
+
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+    <SolidColorBrush x:Key="DangerTextBrush" Color="{StaticResource DangerTextColor}" />
+    <SolidColorBrush x:Key="DangerTintBrush" Color="{StaticResource DangerTintColor}" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource CanvasBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{StaticResource InputBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="11,8" />
+    </Style>
+
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{StaticResource InputBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+
+    <Style Selector="ProgressBar">
+      <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
+      <Setter Property="Background" Value="{StaticResource InputBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="MinHeight" Value="6" />
+    </Style>
+
+    <!-- Studio Card -->
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{StaticResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="18,15" />
+    </Style>
+
+    <!-- Status Pills -->
+    <Style Selector="Border.pill">
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.pill-cyan">
+      <Setter Property="Background" Value="{StaticResource CyanTintBrush}" />
+      <Setter Property="BorderBrush" Value="#254C5B" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.pill-amber">
+      <Setter Property="Background" Value="{StaticResource AmberTintBrush}" />
+      <Setter Property="BorderBrush" Value="#5C441B" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.pill-green">
+      <Setter Property="Background" Value="{StaticResource GreenTintBrush}" />
+      <Setter Property="BorderBrush" Value="#235439" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.pill-muted">
+      <Setter Property="Background" Value="#1B1E28" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <!-- Primary Warm Amber Button -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource AmberBrush}" />
+      <Setter Property="Foreground" Value="#14161D" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AmberHoverBrush}" />
+      <Setter Property="Foreground" Value="#14161D" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AmberPressedBrush}" />
+      <Setter Property="Foreground" Value="#14161D" />
+    </Style>
+
+    <!-- Secondary Cyan Outline Button -->
+    <Style Selector="Button.cyan">
+      <Setter Property="Background" Value="{StaticResource CyanTintBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource CyanTextBrush}" />
+      <Setter Property="BorderBrush" Value="#2B6779" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="13,7" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.cyan:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1C3A45" />
+      <Setter Property="BorderBrush" Value="{StaticResource CyanBrush}" />
+      <Setter Property="Foreground" Value="#A5EEFA" />
+    </Style>
+    <Style Selector="Button.cyan:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+
+    <!-- Subtle Neutral Studio Button -->
+    <Style Selector="Button.subtle">
+      <Setter Property="Background" Value="#222633" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.subtle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2B3040" />
+      <Setter Property="BorderBrush" Value="{StaticResource StrongBorderBrush}" />
+    </Style>
+
+    <!-- Danger Subtle Button -->
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#24191D" />
+      <Setter Property="Foreground" Value="{StaticResource DangerTextBrush}" />
+      <Setter Property="BorderBrush" Value="#4D242B" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="11,7" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3A1E24" />
+      <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+      <Setter Property="Foreground" Value="#FFC2C2" />
+    </Style>
+
+    <!-- Compact Inline Button -->
+    <Style Selector="Button.compact">
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <!-- Sidebar Navigation Button -->
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0,8,8,0" />
+      <Setter Property="Padding" Value="16,11" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#181B24" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.nav.active">
+      <Setter Property="Background" Value="{StaticResource CardBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AmberBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Favorite Star Toggle Button -->
+    <Style Selector="Button.star">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.star.fav">
+      <Setter Property="Foreground" Value="{StaticResource AmberBrush}" />
+    </Style>
+    <Style Selector="Button.star:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource AmberHoverBrush}" />
+    </Style>
+
+    <!-- Status Banner Variants -->
+    <Style Selector="Border.toast-banner">
+      <Setter Property="Background" Value="{StaticResource CyanTintBrush}" />
+      <Setter Property="BorderBrush" Value="#254C5B" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,10" />
+    </Style>
+    <Style Selector="Border.toast-banner.error">
+      <Setter Property="Background" Value="{StaticResource DangerTintBrush}" />
+      <Setter Property="BorderBrush" Value="#692A32" />
+    </Style>
+  </Application.Styles>
+</Application>

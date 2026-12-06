@@ -1,0 +1,744 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:BringHub.ViewModels"
+        x:Class="BringHub.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Bring Hub"
+        Width="1180"
+        Height="760"
+        MinWidth="940"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Icon="avares://BringHub/Assets/bring-hub.ico"
+        Background="{StaticResource CanvasBrush}">
+
+  <Grid ColumnDefinitions="216,*">
+    <!-- Left Sidebar -->
+    <Border Grid.Column="0"
+            Background="{StaticResource SidebarBrush}"
+            BorderBrush="{StaticResource SubtleBorderBrush}"
+            BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*,Auto" Margin="0,20,0,18">
+        <!-- Brand Header -->
+        <StackPanel Grid.Row="0" Margin="18,0,18,26" Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <Border Width="38"
+                    Height="38"
+                    CornerRadius="9"
+                    Background="{StaticResource CardBrush}"
+                    BorderBrush="{StaticResource CyanBrush}"
+                    BorderThickness="1.5">
+              <TextBlock Text="B"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource AmberBrush}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="Bring Hub"
+                         FontSize="17"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding HubVersionDisplay}"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextMutedBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Primary Navigation -->
+        <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,12,0">
+          <Button Classes="nav"
+                  Classes.active="{Binding IsProjectsTab}"
+                  Content="Projects"
+                  Click="OnNavProjectsClick" />
+          <Button Classes="nav"
+                  Classes.active="{Binding IsInstallsTab}"
+                  Content="Installs"
+                  Click="OnNavInstallsClick" />
+          <Button Classes="nav"
+                  Classes.active="{Binding IsSettingsTab}"
+                  Content="Settings"
+                  Click="OnNavSettingsClick" />
+        </StackPanel>
+
+        <!-- Bottom Quick Status -->
+        <Border Grid.Row="2"
+                Margin="14,12,14,0"
+                Background="{StaticResource CardBrush}"
+                BorderBrush="{StaticResource SubtleBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="9"
+                Padding="12,10">
+          <StackPanel Spacing="7">
+            <TextBlock Text="{Binding InstalledSdksSummary}"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Border Width="8"
+                      Height="8"
+                      CornerRadius="99"
+                      Background="{StaticResource GreenBrush}"
+                      IsVisible="{Binding IsBprojRegistered}" />
+              <Border Width="8"
+                      Height="8"
+                      CornerRadius="99"
+                      Background="{StaticResource AmberBrush}"
+                      IsVisible="{Binding !IsBprojRegistered}" />
+              <TextBlock Text="{Binding BprojSidebarText}"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+
+            <Border Classes="pill pill-muted" HorizontalAlignment="Left" Margin="0,2,0,0">
+              <TextBlock Text="{Binding CurrentRid}"
+                         FontSize="11"
+                         Foreground="{StaticResource TextMutedBrush}" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Main Content Area -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="28,22,28,22">
+      <!-- Global Install / Build Progress Banner -->
+      <Border Grid.Row="0"
+              IsVisible="{Binding IsBusy}"
+              Margin="0,0,0,14"
+              Background="{StaticResource CardBrush}"
+              BorderBrush="{StaticResource AmberBrush}"
+              BorderThickness="1"
+              CornerRadius="10"
+              Padding="16,12">
+        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8" ColumnSpacing="14">
+          <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
+            <TextBlock Text="{Binding ProgressStage}"
+                       FontWeight="SemiBold"
+                       FontSize="13.5"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding ProgressDetail}"
+                       FontSize="12"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+
+          <Button Grid.Row="0"
+                  Grid.Column="1"
+                  Classes="danger compact"
+                  Content="Cancel"
+                  VerticalAlignment="Center"
+                  Click="OnCancelActiveOperationClick" />
+
+          <ProgressBar Grid.Row="1"
+                       Grid.Column="0"
+                       Grid.ColumnSpan="2"
+                       Minimum="0"
+                       Maximum="100"
+                       Value="{Binding ProgressValue}"
+                       IsIndeterminate="{Binding IsProgressIndeterminate}" />
+        </Grid>
+      </Border>
+
+      <!-- Dismissible Status Toast -->
+      <Border Grid.Row="1"
+              IsVisible="{Binding HasStatusMessage}"
+              Classes="toast-banner"
+              Classes.error="{Binding IsStatusError}"
+              Margin="0,0,0,14">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding StatusMessage}"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     FontSize="12.5"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+          <Button Grid.Column="1"
+                  Classes="subtle compact"
+                  Content="×"
+                  Click="OnDismissStatusClick" />
+        </Grid>
+      </Border>
+
+      <!-- ================================================================ -->
+      <!-- PROJECTS TAB                                                     -->
+      <!-- ================================================================ -->
+      <Grid Grid.Row="2"
+            IsVisible="{Binding IsProjectsTab}"
+            RowDefinitions="Auto,Auto,Auto,*">
+
+        <!-- Pending Missing-Version Prompt Banner -->
+        <Border Grid.Row="0"
+                IsVisible="{Binding HasPendingLaunch}"
+                Margin="0,0,0,16"
+                Background="{StaticResource AmberTintBrush}"
+                BorderBrush="{StaticResource AmberBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="18,14">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <TextBlock Text="{Binding PendingLaunchTitle}"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding PendingLaunchDetail}"
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="primary"
+                      IsVisible="{Binding HasPendingRequiredTag}"
+                      IsEnabled="{Binding IsNotBusy}"
+                      Content="{Binding PendingPrimaryButtonText}"
+                      Click="OnInstallAndOpenPendingClick" />
+              <Button Classes="cyan"
+                      IsVisible="{Binding HasFallbackEditor}"
+                      IsEnabled="{Binding IsNotBusy}"
+                      Content="{Binding FallbackButtonText}"
+                      Click="OnOpenPendingFallbackClick" />
+              <Button Classes="subtle compact"
+                      Content="×"
+                      Click="OnDismissPendingClick" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Projects Header Toolbar -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+          <StackPanel Grid.Column="0" Spacing="2">
+            <TextBlock Text="Projects"
+                       FontSize="24"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding ProjectCountLabel}"
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="primary"
+                    Content="+ New Project"
+                    Click="OnNewProjectClick" />
+            <Button Classes="subtle"
+                    Content="Add .bproj"
+                    Click="OnAddBprojClick" />
+            <Button Classes="subtle"
+                    Content="Scan Folder"
+                    Click="OnScanFolderClick" />
+            <Button Classes="subtle"
+                    Content="Refresh"
+                    Click="OnRefreshClick" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Search Filter -->
+        <TextBox x:Name="ProjectSearchBox"
+                 Grid.Row="2"
+                 Margin="0,0,0,16"
+                 Watermark="Filter projects by name, folder path, or engine version..."
+                 Text="{Binding SearchQuery, Mode=TwoWay}" />
+
+        <!-- Projects List -->
+        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="12">
+            <!-- Empty State -->
+            <Border Classes="card"
+                    IsVisible="{Binding HasNoProjects}"
+                    Padding="32,36">
+              <StackPanel Spacing="10" HorizontalAlignment="Center">
+                <TextBlock Text="No projects yet"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Create a new Bring Engine project, add an existing .bproj file, or scan a folder containing Bring games."
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           MaxWidth="460"
+                           TextWrapping="Wrap"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,8,0,0">
+                  <Button Classes="primary" Content="+ New Project" Click="OnNewProjectClick" />
+                  <Button Classes="cyan" Content="Scan Folder" Click="OnScanFolderClick" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Project Cards -->
+            <ItemsControl ItemsSource="{Binding FilteredProjects}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="10" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ProjectCardViewModel">
+                  <Border Classes="card">
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+                      <!-- Row 1: Title, Badges, Primary Actions -->
+                      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                          <Button Classes="star"
+                                  Classes.fav="{Binding Favorite}"
+                                  Content="{Binding FavoriteGlyph}"
+                                  ToolTip.Tip="Pin favorite"
+                                  Click="OnToggleFavoriteClick" />
+                          <TextBlock Text="{Binding Name}"
+                                     FontSize="16"
+                                     FontWeight="SemiBold"
+                                     VerticalAlignment="Center"
+                                     Foreground="{StaticResource TextPrimaryBrush}" />
+
+                          <Border Classes="pill pill-cyan" IsVisible="{Binding HasBproj}">
+                            <TextBlock Text=".bproj"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource CyanTextBrush}" />
+                          </Border>
+
+                          <Border Classes="pill pill-amber" IsVisible="{Binding IsLegacy}">
+                            <TextBlock Text="Legacy"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource AmberBrush}" />
+                          </Border>
+
+                          <Button Classes="subtle compact"
+                                  IsVisible="{Binding IsLegacy}"
+                                  Content="Create .bproj"
+                                  ToolTip.Tip="Generate a schema v1 .bproj manifest for this legacy Bring game"
+                                  Click="OnCreateBprojClick" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <Button Classes="primary"
+                                  Content="Open Editor"
+                                  Click="OnOpenEditorClick" />
+                          <Button Classes="cyan"
+                                  Content="Play"
+                                  IsEnabled="{Binding HasGameExe}"
+                                  ToolTip.Tip="{Binding PlayToolTip}"
+                                  Click="OnPlayGameClick" />
+                          <Button Classes="subtle"
+                                  Content="Folder"
+                                  Click="OnOpenProjectFolderClick" />
+                          <Button Classes="danger"
+                                  Content="Remove"
+                                  ToolTip.Tip="Remove from Hub list (does not delete files on disk)"
+                                  Click="OnRemoveProjectClick" />
+                        </StackPanel>
+                      </Grid>
+
+                      <!-- Row 2: Path, Last Opened, Engine Version Switcher -->
+                      <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding ProjectDir}"
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   ToolTip.Tip="{Binding ProjectDir}" />
+
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding LastOpenedText}"
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <TextBlock Text="Engine"
+                                     FontSize="12"
+                                     Foreground="{StaticResource TextMutedBrush}"
+                                     VerticalAlignment="Center" />
+                          <ComboBox MinWidth="112"
+                                    ItemsSource="{Binding AvailableVersionTags}"
+                                    SelectedItem="{Binding SelectedVersionTag, Mode=TwoWay}" />
+                        </StackPanel>
+                      </Grid>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- ================================================================ -->
+      <!-- INSTALLS TAB                                                     -->
+      <!-- ================================================================ -->
+      <ScrollViewer Grid.Row="2"
+                    IsVisible="{Binding IsInstallsTab}"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="22">
+          <!-- Installs Header -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="Engine Installs"
+                         FontSize="24"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding SdkRootDir}"
+                         FontSize="12.5"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="subtle"
+                      Content="Open SDK Folder"
+                      Click="OnOpenSdkRootClick" />
+              <Button Classes="cyan"
+                      Content="Refresh Releases"
+                      IsEnabled="{Binding !IsLoadingReleases}"
+                      Click="OnRefreshReleasesClick" />
+            </StackPanel>
+          </Grid>
+
+          <!-- Installed Versions -->
+          <StackPanel Spacing="10">
+            <TextBlock Text="Installed Versions"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+
+            <Border Classes="card" IsVisible="{Binding HasNoInstalledSdks}" Padding="24">
+              <TextBlock Text="No Bring Engine SDKs installed under ~/.bring/sdk yet. Install any release below to get started."
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap" />
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding InstalledSdks}"
+                          IsEnabled="{Binding IsNotBusy}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="9" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:InstalledSdkViewModel">
+                  <Border Classes="card">
+                    <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8" ColumnSpacing="14">
+                      <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Tag}"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <Border Classes="pill pill-green" IsVisible="{Binding HasSdk}">
+                          <TextBlock Text="{Binding SdkBadgeText}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource GreenTextBrush}" />
+                        </Border>
+                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasSdk}">
+                          <TextBlock Text="{Binding SdkBadgeText}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource AmberBrush}" />
+                        </Border>
+
+                        <Border Classes="pill pill-green" IsVisible="{Binding HasEditor}">
+                          <TextBlock Text="{Binding EditorBadgeText}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource GreenTextBrush}" />
+                        </Border>
+                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasEditor}">
+                          <TextBlock Text="{Binding EditorBadgeText}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource AmberBrush}" />
+                        </Border>
+
+                        <Border Classes="pill pill-muted">
+                          <TextBlock Text="{Binding SizeText}"
+                                     FontSize="11"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                        </Border>
+                      </StackPanel>
+
+                      <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Classes="primary"
+                                IsVisible="{Binding CanBuildEditor}"
+                                Content="Build Editor"
+                                Click="OnBuildEditorClick" />
+                        <Button Classes="subtle"
+                                Content="Open Folder"
+                                Click="OnOpenSdkFolderClick" />
+                        <Button Classes="danger"
+                                Content="{Binding UninstallButtonText}"
+                                Click="OnUninstallSdkClick" />
+                      </StackPanel>
+
+                      <TextBlock Grid.Row="1"
+                                 Grid.Column="0"
+                                 Grid.ColumnSpan="2"
+                                 Text="{Binding SdkPath}"
+                                 FontSize="12"
+                                 Foreground="{StaticResource TextMutedBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Available GitHub Releases -->
+          <StackPanel Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <TextBlock Text="Available Releases"
+                         FontSize="15"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding EngineRepo}"
+                         FontSize="12.5"
+                         VerticalAlignment="Center"
+                         Foreground="{StaticResource TextMutedBrush}" />
+            </StackPanel>
+
+            <Border Classes="card" IsVisible="{Binding IsLoadingReleases}" Padding="18">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Fetching releases from GitHub..."
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <ProgressBar IsIndeterminate="True" />
+              </StackPanel>
+            </Border>
+
+            <Border IsVisible="{Binding HasReleasesError}"
+                    Background="{StaticResource DangerTintBrush}"
+                    BorderBrush="#692A32"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,10">
+              <TextBlock Text="{Binding ReleasesError}"
+                         Foreground="{StaticResource DangerTextBrush}"
+                         TextWrapping="Wrap"
+                         FontSize="12.5" />
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding RemoteReleases}"
+                          IsEnabled="{Binding IsNotBusy}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="9" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RemoteReleaseViewModel">
+                  <Border Classes="card">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                      <StackPanel Grid.Column="0" Spacing="5">
+                        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Tag}"
+                                     FontSize="15.5"
+                                     FontWeight="Bold"
+                                     Foreground="{StaticResource TextPrimaryBrush}"
+                                     VerticalAlignment="Center" />
+
+                          <Border Classes="pill pill-cyan" IsVisible="{Binding HasPrebuiltEditor}">
+                            <TextBlock Text="{Binding EditorModeBadge}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource CyanTextBrush}" />
+                          </Border>
+                          <Border Classes="pill pill-muted" IsVisible="{Binding !HasPrebuiltEditor}">
+                            <TextBlock Text="{Binding EditorModeBadge}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                          </Border>
+
+                          <Border Classes="pill pill-green" IsVisible="{Binding IsFullyInstalled}">
+                            <TextBlock Text="Installed"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource GreenTextBrush}" />
+                          </Border>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                          <TextBlock Text="{Binding Name}"
+                                     FontSize="12.5"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Text="{Binding PublishedText}"
+                                     FontSize="12"
+                                     Foreground="{StaticResource TextMutedBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+
+                      <Button Grid.Column="1"
+                              Classes="cyan"
+                              VerticalAlignment="Center"
+                              Content="{Binding ActionLabel}"
+                              IsEnabled="{Binding CanInstall}"
+                              Click="OnInstallReleaseClick" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ================================================================ -->
+      <!-- SETTINGS TAB                                                     -->
+      <!-- ================================================================ -->
+      <ScrollViewer Grid.Row="2"
+                    IsVisible="{Binding IsSettingsTab}"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="18" MaxWidth="820" HorizontalAlignment="Left">
+          <StackPanel Spacing="2">
+            <TextBlock Text="Settings"
+                       FontSize="24"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="Configure OS file associations, installation paths, and GitHub release source."
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </StackPanel>
+
+          <!-- OS Integration Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <TextBlock Text="OS Integration &amp; .bproj Double-Click"
+                             FontSize="15.5"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource TextPrimaryBrush}" />
+                  <TextBlock Text="Registers per-user file association (HKCU on Windows / XDG MIME on Linux — zero admin required) so double-clicking any .bproj fast-launches the exact matching BringEditor."
+                             FontSize="12.5"
+                             TextWrapping="Wrap"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+
+                <Border Grid.Column="1" Classes="pill pill-green" IsVisible="{Binding IsBprojRegistered}" VerticalAlignment="Top">
+                  <TextBlock Text="{Binding BprojStatusText}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource GreenTextBrush}" />
+                </Border>
+                <Border Grid.Column="1" Classes="pill pill-amber" IsVisible="{Binding !IsBprojRegistered}" VerticalAlignment="Top">
+                  <TextBlock Text="{Binding BprojStatusText}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource AmberBrush}" />
+                </Border>
+              </Grid>
+
+              <Border IsVisible="{Binding HasRegisteredCommand}"
+                      Background="{StaticResource InputBrush}"
+                      BorderBrush="{StaticResource SubtleBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="7"
+                      Padding="12,8">
+                <TextBlock Text="{Binding RegisteredCommand}"
+                           FontSize="12"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding RegisteredCommand}" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Classes="primary"
+                        Content="Register .bproj Double-Click"
+                        Click="OnRegisterBprojClick" />
+                <Button Classes="cyan"
+                        Content="Install to ~/.bring/hub &amp; Start Menu"
+                        Click="OnInstallSelfClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Paths & Source Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="16">
+              <TextBlock Text="Paths &amp; Engine Source"
+                         FontSize="15.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="Default Projects Directory"
+                           FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox Grid.Column="0"
+                           Text="{Binding DefaultProjectsDir, Mode=TwoWay}" />
+                  <Button Grid.Column="1"
+                          Classes="subtle"
+                          Content="Browse..."
+                          Click="OnBrowseDefaultProjectsClick" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="SDK Storage Path"
+                           FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox Grid.Column="0"
+                           IsReadOnly="True"
+                           Text="{Binding SdkRootDir, Mode=OneWay}" />
+                  <Button Grid.Column="1"
+                          Classes="subtle"
+                          Content="Open Folder"
+                          Click="OnOpenSdkRootClick" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="Engine GitHub Repository"
+                           FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBox Text="{Binding EngineRepo, Mode=TwoWay}"
+                         Watermark="bratyxd/bring-engine" />
+              </StackPanel>
+
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Classes="primary"
+                        Content="Save Settings"
+                        Click="OnSaveSettingsClick" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- About Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Text="About Bring Hub"
+                         FontSize="15.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="Standalone cross-platform .NET 10 + Avalonia 11 launcher and SDK manager for Bring Engine. Zero engine runtime dependency."
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,4,0,0">
+                <TextBlock Text="{Binding HubVersionDisplay}"
+                           FontSize="12"
+                           Foreground="{StaticResource AmberBrush}"
+                           FontWeight="SemiBold" />
+                <TextBlock Text="{Binding CurrentRid}"
+                           FontSize="12"
+                           Foreground="{StaticResource TextMutedBrush}" />
+                <TextBlock Text="{Binding HubInstallDir}"
+                           FontSize="12"
+                           Foreground="{StaticResource TextMutedBrush}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</Window>
