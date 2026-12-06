@@ -1,0 +1,168 @@
+name: Release Bring Hub
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0). Leave empty to derive from HubVersion.cs.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify Tag & Tests
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify HubVersion Matches Tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(grep -oE 'Version\s*=\s*"[^"]+"' src/BringHub/HubVersion.cs | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+          if [ -z "$version" ]; then
+            echo "Failed to parse HubVersion.Version from src/BringHub/HubVersion.cs" >&2
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ github.event.inputs.tag }}"
+            if [ -z "$tag" ]; then
+              tag="v${version}"
+            fi
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+
+          expected="v${version}"
+          if [ "$tag" != "$expected" ]; then
+            echo "Tag mismatch: tag is '${tag}' but HubVersion.Version is '${version}' (expected '${expected}')." >&2
+            exit 1
+          fi
+
+          echo "Verified tag=${tag} matches HubVersion.Version=${version}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Test Solution
+        run: |
+          dotnet build BringHub.sln -c Release
+          dotnet test BringHub.sln -c Release --no-build --verbosity normal
+
+  package:
+    name: Package (${{ matrix.rid }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            exe: BringHub.exe
+          - os: ubuntu-24.04
+            rid: linux-x64
+            exe: BringHub
+          - os: macos-latest
+            rid: osx-arm64
+            exe: BringHub
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run Unit Tests
+        run: dotnet test BringHub.sln -c Release --verbosity normal
+
+      - name: Publish Self-Contained Single-File ReadyToRun
+        run: dotnet publish src/BringHub/BringHub.csproj -c Release -r ${{ matrix.rid }} -o stage/${{ matrix.rid }}
+
+      - name: Create Release Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.verify.outputs.tag }}"
+          $stage = "stage/${{ matrix.rid }}"
+          Get-ChildItem $stage -Filter "*.pdb" -Recurse | Remove-Item -Force
+          New-Item -ItemType Directory -Force release | Out-Null
+          $zipPath = "release/bring-hub-$tag-${{ matrix.rid }}.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          Get-Item $zipPath | Select-Object Name, Length
+
+      - name: Create Release Zip (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ needs.verify.outputs.tag }}"
+          stage="stage/${{ matrix.rid }}"
+          find "$stage" -name '*.pdb' -delete
+          chmod +x "$stage/${{ matrix.exe }}"
+          mkdir -p release
+          (cd "$stage" && zip -r "../../release/bring-hub-${tag}-${{ matrix.rid }}.zip" .)
+          ls -lh "release/bring-hub-${tag}-${{ matrix.rid }}.zip"
+
+      - name: Upload Release Zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bring-hub-${{ matrix.rid }}
+          path: release/bring-hub-*.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [verify, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Packaged Archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum bring-hub-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Bring Hub $TAG" \
+              --generate-notes
+          fi

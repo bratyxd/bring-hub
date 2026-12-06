@@ -1,0 +1,64 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & Publish (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            exe: BringHub.exe
+          - os: ubuntu-24.04
+            rid: linux-x64
+            exe: BringHub
+          - os: macos-latest
+            rid: osx-arm64
+            exe: BringHub
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore & Build (Release)
+        run: dotnet build BringHub.sln -c Release
+
+      - name: Run Unit Tests
+        run: dotnet test BringHub.sln -c Release --no-build --verbosity normal
+
+      - name: Publish Self-Contained ReadyToRun (${{ matrix.rid }})
+        run: dotnet publish src/BringHub/BringHub.csproj -c Release -r ${{ matrix.rid }} -o dist/${{ matrix.rid }}
+
+      - name: Verify Published Binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Join-Path "dist/${{ matrix.rid }}" "${{ matrix.exe }}"
+          if (-not (Test-Path $exe)) { throw "Missing published executable: $exe" }
+          $p = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "BringHub --version failed with exit code $($p.ExitCode)" }
+          Get-Item $exe | Select-Object Name, Length
+
+      - name: Verify Published Binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          exe="dist/${{ matrix.rid }}/${{ matrix.exe }}"
+          test -f "$exe"
+          chmod +x "$exe"
+          "$exe" --version
+          ls -lh "$exe"
