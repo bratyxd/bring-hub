@@ -95,11 +95,16 @@ public sealed class HubStateStoreTests
             Path.Combine("games", "retro-rally", "src", "RetroRally.csproj"),
             """<Project><ItemGroup><ProjectReference Include="$(BringEngineDir)\src\BringEngine\BringEngine.csproj" /></ItemGroup></Project>""");
 
-        // 3. Ignored folder under bin/
+        // 3. Ignored folders under bin/ and bundles/
         string ignoredBin = tmp.CreateSubDir("games", "bin", "fake-proj");
         BringProjectManifest.SaveAtomic(
             Path.Combine(ignoredBin, "Ignored.bproj"),
-            new BringProjectManifest { Name = "ShouldNotAppear", EngineVersion = "0.18.0" });
+            new BringProjectManifest { Name = "ShouldNotAppear", EngineVersion = "0.20.0" });
+
+        string ignoredBundles = tmp.CreateSubDir("games", "bundles", "fake-bundle");
+        BringProjectManifest.SaveAtomic(
+            Path.Combine(ignoredBundles, "IgnoredBundle.bproj"),
+            new BringProjectManifest { Name = "ShouldNotAppearEither", EngineVersion = "0.20.0" });
 
         // 4. Unrelated random folder
         tmp.WriteFile(Path.Combine("games", "notes", "readme.txt"), "not a game");

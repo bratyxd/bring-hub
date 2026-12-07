@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace BringHub.Core;
@@ -28,9 +29,9 @@ public static partial class ProjectScaffoldService
         }
 
         string normalizedVersion = BringProjectManifest.NormalizeVersion(engineTag);
-        if (string.IsNullOrWhiteSpace(normalizedVersion))
+        if (!BringProjectManifest.IsValidEngineVersion(normalizedVersion))
         {
-            throw new ArgumentException("Engine version cannot be empty.", nameof(engineTag));
+            throw new ArgumentException($"Invalid engine version '{engineTag}'.", nameof(engineTag));
         }
 
         if (string.IsNullOrWhiteSpace(sdkDir))
@@ -57,8 +58,14 @@ public static partial class ProjectScaffoldService
 
         Directory.CreateDirectory(projectDir);
         Directory.CreateDirectory(Path.Combine(projectDir, "src"));
-        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "levels"));
-        Directory.CreateDirectory(Path.Combine(projectDir, "raw_assets"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "raw_assets", "common"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "scenes"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "looks"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "vfx"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "ui"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "shaders"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "assets", "audio"));
+        Directory.CreateDirectory(Path.Combine(projectDir, "bundles"));
 
         string bprojPath = Path.Combine(projectDir, $"{pascalName}.bproj");
         var manifest = new BringProjectManifest
@@ -68,9 +75,7 @@ public static partial class ProjectScaffoldService
             EngineVersion = normalizedVersion,
             ProjectFile = $"src/{pascalName}.csproj",
             GameExe = $"dist/{BringPaths.GetExeName(pascalName)}",
-            AssetsDir = "assets",
-            RawAssetsDir = "raw_assets",
-            StartupScene = "assets/levels/main.blevel.json",
+            StartupScene = "assets/scenes/main.blevel.json",
             DefaultWorkspace = workspace,
         };
 
@@ -90,15 +95,39 @@ public static partial class ProjectScaffoldService
             BuildGameJson(trimmedName));
 
         BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "raw_assets", "common", "pack.json"),
+            BuildStarterPackJson());
+
+        BringProjectManifest.WriteAllTextAtomic(
             Path.Combine(projectDir, "assets", "tuning.json"),
             BuildTuningJson());
 
         BringProjectManifest.WriteAllTextAtomic(
-            Path.Combine(projectDir, "assets", "levels", "main.blevel.json"),
+            Path.Combine(projectDir, "assets", "looks", "default.look.json"),
+            BuildStarterLookJson(trimmedName));
+
+        BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "assets", "scenes", "main.blevel.json"),
             BuildStarterLevelJson(trimmedName));
 
         BringProjectManifest.WriteAllTextAtomic(
-            Path.Combine(projectDir, "raw_assets", ".gitkeep"),
+            Path.Combine(projectDir, "assets", "vfx", ".gitkeep"),
+            string.Empty);
+
+        BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "assets", "ui", ".gitkeep"),
+            string.Empty);
+
+        BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "assets", "shaders", ".gitkeep"),
+            string.Empty);
+
+        BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "assets", "audio", ".gitkeep"),
+            string.Empty);
+
+        BringProjectManifest.WriteAllTextAtomic(
+            Path.Combine(projectDir, "bundles", ".gitkeep"),
             string.Empty);
 
         BringProjectManifest.WriteAllTextAtomic(
@@ -180,13 +209,19 @@ public static partial class ProjectScaffoldService
 
     private static string BuildGitIgnore() =>
         """
-        bin/
-        obj/
-        dist/
+        /build/
+        /dist/
+        **/bin/
+        **/obj/
+        bundles/*.bpack.tmp
+        bundles/**/*.tmp
         .bring-sdk.props
         .vs/
         .vscode/
         *.user
+        *.pdb
+        log.txt
+        Thumbs.db
         .DS_Store
         """.Replace("\r\n", "\n") + "\n";
 
@@ -242,6 +277,14 @@ public static partial class ProjectScaffoldService
         """.Replace("\r\n", "\n") + "\n";
     }
 
+    private static string BuildStarterPackJson() =>
+        """
+        {
+          "sprites": [],
+          "fonts": []
+        }
+        """.Replace("\r\n", "\n") + "\n";
+
     private static string BuildTuningJson() =>
         """
         {
@@ -250,6 +293,53 @@ public static partial class ProjectScaffoldService
         }
         """.Replace("\r\n", "\n") + "\n";
 
+    private static string BuildStarterLookJson(string displayName)
+    {
+        string lookName = EscapeJsonString($"{displayName} - Default Look");
+        return $$"""
+        {
+          "schemaVersion": 1,
+          "name": "{{lookName}}",
+          "customPostFxShaderName": "",
+          "lighting": {
+            "sunDirection": [0.45, 0.82, 0.35],
+            "sunIntensity": 1.4,
+            "sunColor": [1, 0.96, 0.88, 1],
+            "ambientSky": [0.25, 0.34, 0.52, 1],
+            "ambientGround": [0.1, 0.1, 0.14, 1],
+            "fogColor": [0.08, 0.09, 0.13, 1],
+            "fogDensity": 0.008,
+            "pointLights": [],
+            "shadowCenter": [0, 0, 0],
+            "shadowDistance": 28,
+            "shadowBias": 0.0018,
+            "shadowNormalBias": 0.04,
+            "shadowStrength": 0.72,
+            "shadowMapSize": 2048,
+            "shadowsEnabled": true
+          },
+          "postFx": {
+            "enabled": true,
+            "bloomEnabled": true,
+            "toneMap": "Aces",
+            "bloomBlurPasses": 2,
+            "exposure": 1,
+            "gamma": 1,
+            "bloomThreshold": 1,
+            "bloomSoftKnee": 0.5,
+            "bloomIntensity": 0.25,
+            "vignetteIntensity": 0.1,
+            "vignetteSmoothness": 0.5,
+            "saturation": 1,
+            "contrast": 1,
+            "uiCameraDepthCutoff": 50,
+            "customParams0": [0, 0, 0, 0],
+            "customParams1": [0, 0, 0, 0]
+          }
+        }
+        """.Replace("\r\n", "\n") + "\n";
+    }
+
     private static string BuildStarterLevelJson(string displayName)
     {
         string sceneName = EscapeJsonString($"{displayName} - Main");
@@ -257,8 +347,7 @@ public static partial class ProjectScaffoldService
         {
           "schemaVersion": 1,
           "name": "{{sceneName}}",
-          "lookPresetPath": "",
-          "tilemapPath": "",
+          "lookPresetPath": "assets/looks/default.look.json",
           "objects": [
             {
               "name": "MainCamera",
@@ -368,16 +457,20 @@ public static partial class ProjectScaffoldService
           </PropertyGroup>
 
           <ItemGroup>
-            <ProjectReference Include="$(BringEngineDir)\src\BringEngine\BringEngine.csproj" />
+            <ProjectReference Include="$(BringEngineDir)/src/BringEngine/BringEngine.csproj" />
           </ItemGroup>
 
           <ItemGroup>
-            <Content Include="..\game.json" CopyToOutputDirectory="PreserveNewest" Link="game.json" />
-            <!-- Ship compressed .bpack bundles, level/UI/VFX JSON, shaders, and audio — never loose raw textures -->
-            <Content Include="..\assets\**\*"
-                     Exclude="..\assets\**\*.png;..\assets\**\*.jpg;..\assets\**\*.jpeg;..\assets\**\*.bmp;..\assets\**\*.tga"
+            <Content Include="../game.json" CopyToOutputDirectory="PreserveNewest" Link="game.json" />
+            <!-- Ship authored runtime assets (scenes, looks, vfx, ui, shaders, audio, tuning.json) — never loose raw textures or raw_assets/ -->
+            <Content Include="../assets/**/*"
+                     Exclude="../assets/**/*.png;../assets/**/*.jpg;../assets/**/*.jpeg;../assets/**/*.bmp;../assets/**/*.tga;../assets/**/*.webp;../assets/**/*.gif;../assets/**/*.psd;../assets/**/*.hdr;../assets/**/.gitkeep"
                      CopyToOutputDirectory="PreserveNewest"
                      LinkBase="assets" />
+            <!-- Ship compiled top-level compressed .bpack bundles -->
+            <Content Include="../bundles/**/*.bpack"
+                     CopyToOutputDirectory="PreserveNewest"
+                     LinkBase="bundles" />
           </ItemGroup>
         </Project>
         """.Replace("\r\n", "\n") + "\n";
@@ -429,6 +522,13 @@ public static partial class ProjectScaffoldService
 
         Built with **Bring Engine v{{engineVersion}}** and managed by **Bring Hub**.
 
+        ## Project Layout (Canonical 3-Folder Structure)
+
+        - `raw_assets/<bundle>/` — Source textures, 3D models, `Rig2D` rigs, fonts, and `pack.json` (packed into `bundles/<bundle>.bpack`; never shipped directly).
+        - `assets/` — Authored runtime content (`scenes/*.blevel.json`, `looks/*.look.json`, `vfx/*.vfx.json`, `ui/*.ui.json`, `shaders/`, `audio/`, `tuning.json`).
+        - `bundles/` — Compiled BC1/BC3 compressed `*.bpack` bundles emitted by **BringEditor**'s **Pack** button or `BringPacker`.
+        - `src/` — Deterministic `Simulation/` and `View/` C# game source.
+
         ## Quick Start
 
         ```bash
@@ -444,20 +544,76 @@ public static partial class ProjectScaffoldService
 
     private static string EscapeJsonString(string value)
     {
-        return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal)
-            .Replace("\r", "\\r", StringComparison.Ordinal)
-            .Replace("\n", "\\n", StringComparison.Ordinal);
+        return JsonEncodedText.Encode(value).ToString();
     }
 
     private static string EscapeCSharpString(string value)
     {
-        return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal)
-            .Replace("{", "{{", StringComparison.Ordinal)
-            .Replace("}", "}}", StringComparison.Ordinal);
+        var sb = new StringBuilder(value.Length + 8);
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '\\':
+                    sb.Append(@"\\");
+                    break;
+                case '"':
+                    sb.Append("\\\"");
+                    break;
+                case '{':
+                    sb.Append("{{");
+                    break;
+                case '}':
+                    sb.Append("}}");
+                    break;
+                case '\0':
+                    sb.Append(@"\0");
+                    break;
+                case '\a':
+                    sb.Append(@"\a");
+                    break;
+                case '\b':
+                    sb.Append(@"\b");
+                    break;
+                case '\f':
+                    sb.Append(@"\f");
+                    break;
+                case '\n':
+                    sb.Append(@"\n");
+                    break;
+                case '\r':
+                    sb.Append(@"\r");
+                    break;
+                case '\t':
+                    sb.Append(@"\t");
+                    break;
+                case '\v':
+                    sb.Append(@"\v");
+                    break;
+                case '\u0085':
+                    sb.Append(@"\u0085");
+                    break;
+                case '\u2028':
+                    sb.Append(@"\u2028");
+                    break;
+                case '\u2029':
+                    sb.Append(@"\u2029");
+                    break;
+                default:
+                    if (c < 0x20)
+                    {
+                        sb.Append($"\\u{(int)c:x4}");
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+
+                    break;
+            }
+        }
+
+        return sb.ToString();
     }
 
     [GeneratedRegex(@"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")]

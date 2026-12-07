@@ -66,6 +66,11 @@ public sealed class BringPaths
         return Path.Combine(GetEditorDir(tagOrVersion), GetExeName("BringEditor"));
     }
 
+    public string GetPackerExePath(string tagOrVersion)
+    {
+        return Path.Combine(GetEditorDir(tagOrVersion), GetExeName("BringPacker"));
+    }
+
     public static string GetExeName(string baseName)
     {
         return OperatingSystem.IsWindows() ? $"{baseName}.exe" : baseName;

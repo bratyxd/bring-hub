@@ -15,7 +15,9 @@ public sealed record InstalledSdkInfo(
     bool HasSdk,
     bool HasEditor,
     bool HasEditorSource,
-    long SizeBytes);
+    long SizeBytes,
+    string PackerExePath = "",
+    bool HasPacker = false);
 
 public sealed record RemoteReleaseInfo(
     string Tag,
@@ -66,7 +68,7 @@ public sealed class SdkInstallService
         foreach (string dir in dirs)
         {
             string folderName = Path.GetFileName(dir);
-            if (string.IsNullOrWhiteSpace(folderName))
+            if (string.IsNullOrWhiteSpace(folderName) || folderName.StartsWith('.'))
             {
                 continue;
             }
@@ -74,10 +76,12 @@ public sealed class SdkInstallService
             string engineCsproj = Path.Combine(dir, "src", "BringEngine", "BringEngine.csproj");
             string editorDir = Path.Combine(dir, "editor");
             string editorExe = Path.Combine(editorDir, BringPaths.GetExeName("BringEditor"));
+            string packerExe = Path.Combine(editorDir, BringPaths.GetExeName("BringPacker"));
             string editorCsproj = Path.Combine(dir, "tools", "BringEditor", "BringEditor.csproj");
 
             bool hasSdk = File.Exists(engineCsproj);
             bool hasEditor = File.Exists(editorExe);
+            bool hasPacker = File.Exists(packerExe);
             bool hasEditorSource = File.Exists(editorCsproj);
 
             if (!folderName.StartsWith('v') && !folderName.StartsWith('V') && !hasSdk && !hasEditor)
@@ -104,7 +108,9 @@ public sealed class SdkInstallService
                 HasSdk: hasSdk,
                 HasEditor: hasEditor,
                 HasEditorSource: hasEditorSource,
-                SizeBytes: sizeBytes));
+                SizeBytes: sizeBytes,
+                PackerExePath: Path.GetFullPath(packerExe),
+                HasPacker: hasPacker));
         }
 
         list.Sort(static (a, b) => BringProjectManifest.CompareVersionsDesc(a.Version, b.Version));
@@ -232,6 +238,7 @@ public sealed class SdkInstallService
         string sdkDir = _paths.GetSdkDir(tag);
         string editorDir = _paths.GetEditorDir(tag);
         string editorExe = _paths.GetEditorExePath(tag);
+        string packerExe = _paths.GetPackerExePath(tag);
         string engineCsproj = Path.Combine(sdkDir, "src", "BringEngine", "BringEngine.csproj");
 
         string tempRoot = Path.Combine(Path.GetTempPath(), $"bring-hub-install-{tag}-{Guid.NewGuid():N}");
@@ -268,25 +275,7 @@ public sealed class SdkInstallService
                 }
 
                 Directory.CreateDirectory(_paths.SdkRootDir);
-                bool hadExistingEditor = Directory.Exists(editorDir);
-                string? preservedEditorDir = null;
-                if (hadExistingEditor)
-                {
-                    preservedEditorDir = Path.Combine(tempRoot, "preserved-editor");
-                    MoveDirectoryRobust(editorDir, preservedEditorDir);
-                }
-
-                if (Directory.Exists(sdkDir))
-                {
-                    Directory.Delete(sdkDir, recursive: true);
-                }
-
-                MoveDirectoryRobust(sourceDir, sdkDir);
-
-                if (preservedEditorDir != null && Directory.Exists(preservedEditorDir))
-                {
-                    MoveDirectoryRobust(preservedEditorDir, editorDir);
-                }
+                ReplaceDirectoryAtomically(sourceDir, sdkDir, preserveChildName: "editor");
             }
 
             // Step 2: Install Editor (prebuilt zip or fallback dotnet publish)
@@ -302,39 +291,47 @@ public sealed class SdkInstallService
                     progress: progress,
                     ct: ct).ConfigureAwait(false);
 
-                progress?.Report(new InstallProgress($"Extracting BringEditor {tag}", 0.92, "Installing editor binary..."));
+                progress?.Report(new InstallProgress($"Extracting BringEditor {tag}", 0.92, "Installing editor & packer binaries..."));
                 string editorExtract = Path.Combine(tempRoot, "editor-extract");
                 ExtractZipSafely(editorZipPath, editorExtract);
 
                 string resolvedEditorSource = ResolveEditorPayloadRoot(editorExtract);
-                if (Directory.Exists(editorDir))
+                string expectedExeName = BringPaths.GetExeName("BringEditor");
+                if (!File.Exists(Path.Combine(resolvedEditorSource, expectedExeName)))
                 {
-                    Directory.Delete(editorDir, recursive: true);
+                    throw new InvalidOperationException(
+                        $"Downloaded BringEditor archive for {tag} is missing {expectedExeName}.");
                 }
 
-                MoveDirectoryRobust(resolvedEditorSource, editorDir);
+                ReplaceDirectoryAtomically(resolvedEditorSource, editorDir);
+
                 EnsureUnixExecutable(editorExe);
+                EnsureUnixExecutable(packerExe);
 
                 progress?.Report(new InstallProgress($"Installed {tag}", 1.0, $"SDK & BringEditor {tag} ready."));
             }
-            else if (!File.Exists(editorExe))
+            else
             {
                 string editorCsproj = Path.Combine(sdkDir, "tools", "BringEditor", "BringEditor.csproj");
-                if (File.Exists(editorCsproj))
+                string packerCsproj = Path.Combine(sdkDir, "tools", "BringPacker", "BringPacker.csproj");
+                bool missingEditor = !File.Exists(editorExe);
+                bool missingPacker = File.Exists(packerCsproj) && !File.Exists(packerExe);
+
+                if ((missingEditor || missingPacker) && File.Exists(editorCsproj))
                 {
                     await BuildEditorFromInstalledSdkAsync(tag, progress, ct).ConfigureAwait(false);
                 }
-                else
+                else if (missingEditor)
                 {
                     progress?.Report(new InstallProgress(
                         $"Installed SDK {tag}",
                         1.0,
                         $"SDK {tag} installed (no BringEditor available in this release)."));
                 }
-            }
-            else
-            {
-                progress?.Report(new InstallProgress($"Installed {tag}", 1.0, $"SDK & BringEditor {tag} ready."));
+                else
+                {
+                    progress?.Report(new InstallProgress($"Installed {tag}", 1.0, $"SDK & BringEditor {tag} ready."));
+                }
             }
         }
         finally
@@ -358,7 +355,9 @@ public sealed class SdkInstallService
 
         string editorDir = _paths.GetEditorDir(tag);
         string editorExe = _paths.GetEditorExePath(tag);
+        string packerExe = _paths.GetPackerExePath(tag);
         string stagingDir = Path.Combine(sdkDir, $".editor-build-{Guid.NewGuid():N}");
+        string packerStagingDir = Path.Combine(sdkDir, $".packer-build-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDir);
 
         try
@@ -385,6 +384,8 @@ public sealed class SdkInstallService
             psi.ArgumentList.Add("-r");
             psi.ArgumentList.Add(_paths.CurrentRid);
             psi.ArgumentList.Add("-p:BringEditorGui=true");
+            psi.ArgumentList.Add("-p:DebugType=None");
+            psi.ArgumentList.Add("-p:DebugSymbols=false");
             psi.ArgumentList.Add("-o");
             psi.ArgumentList.Add(stagingDir);
 
@@ -394,7 +395,7 @@ public sealed class SdkInstallService
             var logTail = new Queue<string>(32);
             object logLock = new();
 
-            void CaptureLine(string? line)
+            void CaptureLine(string stageTitle, string? line)
             {
                 if (string.IsNullOrWhiteSpace(line))
                 {
@@ -412,11 +413,12 @@ public sealed class SdkInstallService
                     logTail.Enqueue(trimmed);
                 }
 
-                progress?.Report(new InstallProgress($"Building BringEditor {tag}", -1, trimmed));
+                progress?.Report(new InstallProgress(stageTitle, -1, trimmed));
             }
 
-            Task stdoutTask = ReadLinesAsync(proc.StandardOutput, CaptureLine, ct);
-            Task stderrTask = ReadLinesAsync(proc.StandardError, CaptureLine, ct);
+            string editorStageTitle = $"Building BringEditor {tag}";
+            Task stdoutTask = ReadLinesAsync(proc.StandardOutput, line => CaptureLine(editorStageTitle, line), ct);
+            Task stderrTask = ReadLinesAsync(proc.StandardError, line => CaptureLine(editorStageTitle, line), ct);
 
             try
             {
@@ -447,13 +449,73 @@ public sealed class SdkInstallService
                 throw new InvalidOperationException($"dotnet publish completed but '{builtExe}' was not produced.");
             }
 
-            if (Directory.Exists(editorDir))
+            // Also build matching sibling BringPacker executable when present in the SDK
+            string packerCsproj = Path.Combine(sdkDir, "tools", "BringPacker", "BringPacker.csproj");
+            if (File.Exists(packerCsproj))
             {
-                Directory.Delete(editorDir, recursive: true);
+                Directory.CreateDirectory(packerStagingDir);
+                string packerStageTitle = $"Building BringPacker {tag}";
+                progress?.Report(new InstallProgress(
+                    packerStageTitle,
+                    -1,
+                    $"Publishing sibling BringPacker for {_paths.CurrentRid}..."));
+
+                var packerPsi = new ProcessStartInfo
+                {
+                    FileName = "dotnet",
+                    WorkingDirectory = sdkDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+
+                packerPsi.ArgumentList.Add("publish");
+                packerPsi.ArgumentList.Add(packerCsproj);
+                packerPsi.ArgumentList.Add("-c");
+                packerPsi.ArgumentList.Add("Release");
+                packerPsi.ArgumentList.Add("-r");
+                packerPsi.ArgumentList.Add(_paths.CurrentRid);
+                packerPsi.ArgumentList.Add("-p:SelfContained=true");
+                packerPsi.ArgumentList.Add("-p:PublishSingleFile=true");
+                packerPsi.ArgumentList.Add("-p:PublishReadyToRun=true");
+                packerPsi.ArgumentList.Add("-p:DebugType=None");
+                packerPsi.ArgumentList.Add("-p:DebugSymbols=false");
+                packerPsi.ArgumentList.Add("-o");
+                packerPsi.ArgumentList.Add(packerStagingDir);
+
+                using Process? packerProc = Process.Start(packerPsi);
+                if (packerProc != null)
+                {
+                    Task pOut = ReadLinesAsync(packerProc.StandardOutput, line => CaptureLine(packerStageTitle, line), ct);
+                    Task pErr = ReadLinesAsync(packerProc.StandardError, line => CaptureLine(packerStageTitle, line), ct);
+                    try
+                    {
+                        await packerProc.WaitForExitAsync(ct).ConfigureAwait(false);
+                        await Task.WhenAll(pOut, pErr).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        TryKillProcess(packerProc);
+                        throw;
+                    }
+
+                    if (packerProc.ExitCode == 0)
+                    {
+                        string packerExeName = BringPaths.GetExeName("BringPacker");
+                        string builtPacker = Path.Combine(packerStagingDir, packerExeName);
+                        string loosePackerDll = Path.Combine(packerStagingDir, "BringPacker.dll");
+                        if (File.Exists(builtPacker) && !File.Exists(loosePackerDll))
+                        {
+                            File.Copy(builtPacker, Path.Combine(stagingDir, packerExeName), overwrite: true);
+                        }
+                    }
+                }
             }
 
-            MoveDirectoryRobust(stagingDir, editorDir);
+            ReplaceDirectoryAtomically(stagingDir, editorDir);
             EnsureUnixExecutable(editorExe);
+            EnsureUnixExecutable(packerExe);
 
             progress?.Report(new InstallProgress(
                 $"Built BringEditor {tag}",
@@ -463,6 +525,7 @@ public sealed class SdkInstallService
         finally
         {
             TryDeleteDirectory(stagingDir);
+            TryDeleteDirectory(packerStagingDir);
         }
     }
 
@@ -598,7 +661,8 @@ public sealed class SdkInstallService
     private static void ExtractZipSafely(string zipPath, string destinationDir)
     {
         Directory.CreateDirectory(destinationDir);
-        string fullDest = BringPaths.NormalizeDirectoryPath(destinationDir) + Path.DirectorySeparatorChar;
+        string fullDestNoSlash = BringPaths.NormalizeDirectoryPath(destinationDir);
+        string fullDest = fullDestNoSlash + Path.DirectorySeparatorChar;
 
         using ZipArchive archive = ZipFile.OpenRead(zipPath);
         foreach (ZipArchiveEntry entry in archive.Entries)
@@ -608,16 +672,33 @@ public sealed class SdkInstallService
                 continue;
             }
 
-            string targetPath = Path.GetFullPath(Path.Combine(destinationDir, entry.FullName));
+            string normalizedRel = entry.FullName.Replace('\\', '/');
+            bool hasDrivePrefix = normalizedRel.Length >= 2 &&
+                                  char.IsAsciiLetter(normalizedRel[0]) &&
+                                  normalizedRel[1] == ':';
+            if (Path.IsPathRooted(normalizedRel) || normalizedRel.StartsWith('/') || hasDrivePrefix)
+            {
+                throw new InvalidDataException($"Zip entry '{entry.FullName}' uses an absolute path.");
+            }
+
+            bool isDirectory = normalizedRel.EndsWith('/');
+            string targetPath = Path.GetFullPath(Path.Combine(destinationDir, normalizedRel));
+
+            if (isDirectory)
+            {
+                if (!targetPath.Equals(fullDestNoSlash, BringPaths.PathComparison) &&
+                    !targetPath.StartsWith(fullDest, BringPaths.PathComparison))
+                {
+                    throw new InvalidDataException($"Zip entry '{entry.FullName}' escapes target directory.");
+                }
+
+                Directory.CreateDirectory(targetPath);
+                continue;
+            }
+
             if (!targetPath.StartsWith(fullDest, BringPaths.PathComparison))
             {
                 throw new InvalidDataException($"Zip entry '{entry.FullName}' escapes target directory.");
-            }
-
-            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
-            {
-                Directory.CreateDirectory(targetPath);
-                continue;
             }
 
             string? parentDir = Path.GetDirectoryName(targetPath);
@@ -627,6 +708,51 @@ public sealed class SdkInstallService
             }
 
             entry.ExtractToFile(targetPath, overwrite: true);
+            RestoreZipUnixPermissions(entry, targetPath);
+        }
+    }
+
+    internal static bool TryComputeSafeUnixExecutableMode(int externalAttributes, out UnixFileMode mode)
+    {
+        int unixMode = (externalAttributes >> 16) & 0xFFFF;
+        int fileType = unixMode & 0xF000;
+        const UnixFileMode ExecuteMask =
+            UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        const UnixFileMode AllowedMask =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
+        // Mask to 0777 (0x01FF) first to drop setuid/setgid/sticky (0x0E00), then require an execute bit
+        // and clamp to 0755 (0x01ED) so group/other write bits are also stripped.
+        UnixFileMode rawPerm = (UnixFileMode)(unixMode & 0x01FF);
+        if ((fileType == 0x8000 || fileType == 0) && (rawPerm & ExecuteMask) != UnixFileMode.None)
+        {
+            mode = (rawPerm & AllowedMask) | UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return true;
+        }
+
+        mode = UnixFileMode.None;
+        return false;
+    }
+
+    private static void RestoreZipUnixPermissions(ZipArchiveEntry entry, string targetPath)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        if (TryComputeSafeUnixExecutableMode(entry.ExternalAttributes, out UnixFileMode mode))
+        {
+            try
+            {
+                File.SetUnixFileMode(targetPath, mode);
+            }
+            catch
+            {
+                // Best-effort Unix mode restoration
+            }
         }
     }
 
@@ -659,24 +785,178 @@ public sealed class SdkInstallService
         return unwrapped;
     }
 
-    private static void MoveDirectoryRobust(string sourceDir, string destDir)
+    internal static void ReplaceDirectoryAtomically(
+        string sourceDir,
+        string targetDir,
+        string? preserveChildName = null,
+        Action<string, string>? moveDirectory = null)
     {
-        string? parent = Path.GetDirectoryName(destDir);
-        if (!string.IsNullOrWhiteSpace(parent))
+        Action<string, string> mover = moveDirectory ?? Directory.Move;
+        string fullSource = BringPaths.NormalizeDirectoryPath(sourceDir);
+        string fullTarget = BringPaths.NormalizeDirectoryPath(targetDir);
+        string parentDir = Path.GetDirectoryName(fullTarget)
+            ?? throw new InvalidOperationException($"Cannot determine parent directory for '{fullTarget}'.");
+        Directory.CreateDirectory(parentDir);
+
+        string targetName = Path.GetFileName(fullTarget);
+        string? sourceParent = Path.GetDirectoryName(fullSource);
+        bool sourceAlreadyInParent = !string.IsNullOrEmpty(sourceParent) &&
+                                     BringPaths.NormalizeDirectoryPath(sourceParent)
+                                         .Equals(BringPaths.NormalizeDirectoryPath(parentDir), BringPaths.PathComparison);
+
+        string stagedDir = sourceAlreadyInParent
+            ? fullSource
+            : Path.Combine(parentDir, $".{targetName}-stage-{Guid.NewGuid():N}");
+        bool ownsStagedDir = !sourceAlreadyInParent;
+
+        if (ownsStagedDir)
         {
-            Directory.CreateDirectory(parent);
+            StageDirectoryIntoParent(fullSource, stagedDir, mover);
+        }
+
+        string backupDir = Path.Combine(parentDir, $".{targetName}-backup-{Guid.NewGuid():N}");
+        bool movedExistingToBackup = false;
+        bool movedStagedToTarget = false;
+        bool movedPreservedChild = false;
+        string? targetPreservedChild = string.IsNullOrEmpty(preserveChildName) ? null : Path.Combine(fullTarget, preserveChildName);
+        string? backupPreservedChild = string.IsNullOrEmpty(preserveChildName) ? null : Path.Combine(backupDir, preserveChildName);
+
+        try
+        {
+            if (Directory.Exists(fullTarget))
+            {
+                mover(fullTarget, backupDir);
+                movedExistingToBackup = true;
+            }
+
+            mover(stagedDir, fullTarget);
+            movedStagedToTarget = true;
+
+            if (movedExistingToBackup &&
+                backupPreservedChild != null &&
+                targetPreservedChild != null &&
+                Directory.Exists(backupPreservedChild))
+            {
+                if (Directory.Exists(targetPreservedChild))
+                {
+                    Directory.Delete(targetPreservedChild, recursive: true);
+                }
+
+                mover(backupPreservedChild, targetPreservedChild);
+                movedPreservedChild = true;
+            }
+        }
+        catch
+        {
+            if (movedPreservedChild &&
+                targetPreservedChild != null &&
+                backupPreservedChild != null &&
+                Directory.Exists(targetPreservedChild) &&
+                Directory.Exists(backupDir))
+            {
+                try
+                {
+                    if (Directory.Exists(backupPreservedChild))
+                    {
+                        Directory.Delete(backupPreservedChild, recursive: true);
+                    }
+
+                    Directory.Move(targetPreservedChild, backupPreservedChild);
+                }
+                catch
+                {
+                    // Best-effort rollback of preserved child
+                }
+            }
+
+            if (movedStagedToTarget && Directory.Exists(fullTarget))
+            {
+                try
+                {
+                    Directory.Delete(fullTarget, recursive: true);
+                }
+                catch
+                {
+                    // Best-effort cleanup of partial target before restoring backup
+                }
+            }
+
+            if (movedExistingToBackup && Directory.Exists(backupDir))
+            {
+                try
+                {
+                    if (Directory.Exists(fullTarget))
+                    {
+                        Directory.Delete(fullTarget, recursive: true);
+                    }
+
+                    Directory.Move(backupDir, fullTarget);
+                }
+                catch
+                {
+                    // Best-effort rollback; preserve original exception
+                }
+            }
+
+            if (ownsStagedDir && Directory.Exists(stagedDir))
+            {
+                TryDeleteDirectory(stagedDir);
+            }
+
+            throw;
+        }
+
+        if (movedExistingToBackup)
+        {
+            TryDeleteDirectory(backupDir);
+        }
+    }
+
+    private static void StageDirectoryIntoParent(string fullSource, string stagedDir, Action<string, string> mover)
+    {
+        try
+        {
+            mover(fullSource, stagedDir);
+            return;
+        }
+        catch (IOException ex) when (IsCrossDeviceMoveException(ex, fullSource, stagedDir))
+        {
+            // Cross-volume staging (e.g. %TEMP% on C: -> ~/.bring/sdk on another drive, or /tmp tmpfs -> /home):
+            // copy into same-volume stagedDir, then remove fullSource without swallowing delete errors.
         }
 
         try
         {
-            Directory.Move(sourceDir, destDir);
+            CopyDirectoryRecursive(fullSource, stagedDir);
+            Directory.Delete(fullSource, recursive: true);
         }
-        catch (IOException)
+        catch
         {
-            // Cross-volume move fallback (e.g. %TEMP% on C: -> ~/.bring on another drive)
-            CopyDirectoryRecursive(sourceDir, destDir);
-            TryDeleteDirectory(sourceDir);
+            TryDeleteDirectory(stagedDir);
+            throw;
         }
+    }
+
+    private static bool IsCrossDeviceMoveException(IOException ex, string sourceDir, string destDir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            const int ErrorNotSameDeviceHResult = unchecked((int)0x80070011);
+            if (ex.HResult == ErrorNotSameDeviceHResult || (ex.HResult & 0xFFFF) == 17)
+            {
+                return true;
+            }
+
+            string? sourceRoot = Path.GetPathRoot(sourceDir);
+            string? destRoot = Path.GetPathRoot(destDir);
+            return !string.IsNullOrEmpty(sourceRoot) &&
+                   !string.IsNullOrEmpty(destRoot) &&
+                   !sourceRoot.Equals(destRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // POSIX EXDEV is errno 18 on both Linux and macOS.
+        return ex.HResult == 18 ||
+               ex.Message.Contains("cross-device", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void CopyDirectoryRecursive(string sourceDir, string destDir)
@@ -686,6 +966,17 @@ public sealed class SdkInstallService
         {
             string destFile = Path.Combine(destDir, Path.GetFileName(file));
             File.Copy(file, destFile, overwrite: true);
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetUnixFileMode(destFile, File.GetUnixFileMode(file));
+                }
+                catch
+                {
+                    // Best-effort Unix mode preservation on cross-volume copy
+                }
+            }
         }
 
         foreach (string subDir in Directory.GetDirectories(sourceDir))

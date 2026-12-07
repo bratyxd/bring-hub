@@ -12,14 +12,14 @@ Zero dependency on `BringEngine.csproj` — ships as a compact, self-contained s
   - Double-click any `.bproj` project file to immediately spawn the matching version of `BringEditor` from `~/.bring/sdk/<tag>/editor/` **without even starting the Hub GUI**.
   - If the required Bring Engine version or `BringEditor` binary is not installed yet, Bring Hub automatically opens with a one-click **Download & Open** prompt (or **Open with `<installed>`** fallback).
 - **Multi-Version Bring Engine SDK & Editor Manager**
-  - Lists locally installed SDKs under `~/.bring/sdk/v*` with `SDK ✓` / `Editor ✓` status badges and disk sizes.
-  - Fetches releases from `bratyxd/bring-engine` (GitHub Releases API) and installs `bring-sdk-<tag>.zip` + prebuilt `bring-editor-<tag>-<rid>.zip`.
-  - Automatic fallback for older tags without prebuilt editor zips (`dotnet publish tools/BringEditor/BringEditor.csproj -p:BringEditorGui=true`).
+  - Lists locally installed SDKs under `~/.bring/sdk/v*` with `SDK ✓` / `Editor ✓` / `Packer ✓` status badges and disk sizes.
+  - Fetches releases from `bratyxd/bring-engine` (GitHub Releases API) and installs `bring-sdk-<tag>.zip` + prebuilt `bring-editor-<tag>-<rid>.zip` (including the bundled sibling `BringPacker` binary with executable permissions preserved on Linux/macOS).
+  - Automatic fallback for older tags without prebuilt editor zips (`dotnet publish tools/BringEditor/BringEditor.csproj -p:BringEditorGui=true` + sibling `BringPacker`).
 - **Project Management & Legacy Bring Game Detection**
-  - Create new buildable Bring Engine projects (`+ New Project`) complete with `<PascalName>.bproj`, `.bring-sdk.props`, `Directory.Build.props`, `game.json`, starter `assets/levels/main.blevel.json`, and `src/<PascalName>.csproj`.
+  - Create new buildable Bring Engine projects (`+ New Project`) using the canonical 3-folder layout (`raw_assets/common/pack.json`, `assets/{scenes,looks,vfx,ui,shaders,audio}/`, top-level `bundles/`), complete with `<PascalName>.bproj`, `.bring-sdk.props`, `Directory.Build.props`, `game.json`, starter `assets/scenes/main.blevel.json` + `assets/looks/default.look.json`, and forward-slash `src/<PascalName>.csproj` shipping `../assets/**/*` and `../bundles/**/*.bpack`.
   - Discover both modern `.bproj` projects and older legacy Bring Engine games (`.bring-sdk.props` / `game.json` / `src/*.csproj`) via **Scan Folder**, with one-click **Create `.bproj`**.
-  - Switch a project's engine version from a dropdown — atomically updates both `.bproj` and `.bring-sdk.props`.
-  - One-click **Open Editor**, **Play** (auto-detects `dist/<Game>.exe`), **Folder**, favorites, and search filtering.
+  - Switch a project's engine version from a dropdown — atomically updates both `.bproj` and `.bring-sdk.props` (cleanly dropping deprecated v1 `assets_dir`/`raw_assets_dir` keys on save).
+  - One-click **Open Editor**, **Play** (auto-detects cross-OS game binaries under `dist/`, `dist/<rid>/`, and `bin/Release/net10.0/<rid>/publish/`), **Folder**, favorites, and search filtering.
 - **Zero-Admin OS Integration**
   - **Windows**: Registers `.bproj` double-click strictly under `HKCU\Software\Classes` (no UAC/admin needed), installs to `~/.bring/hub/BringHub.exe`, and creates a Start Menu shortcut.
   - **Linux**: Writes `~/.local/share/applications/bring-hub.desktop` + XDG MIME package `~/.local/share/mime/packages/bring-bproj.xml`.
@@ -32,15 +32,15 @@ Zero dependency on `BringEngine.csproj` — ships as a compact, self-contained s
 {
   "schema_version": 1,
   "name": "Star Runner",
-  "engine_version": "0.18.0",
+  "engine_version": "0.20.0",
   "project_file": "src/StarRunner.csproj",
   "game_exe": "dist/StarRunner.exe",
-  "assets_dir": "assets",
-  "raw_assets_dir": "raw_assets",
-  "startup_scene": "assets/levels/main.blevel.json",
+  "startup_scene": "assets/scenes/main.blevel.json",
   "default_workspace": "level"
 }
 ```
+
+> **Canonical 3-Folder Layout (`v0.20.0+`)**: Bring Engine and `BringEditor` always use `raw_assets/`, `assets/`, and top-level `bundles/`. Legacy v1 `"assets_dir"` and `"raw_assets_dir"` keys are tolerated on read for backwards compatibility and omitted on save.
 
 ---
 

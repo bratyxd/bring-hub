@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -35,9 +36,19 @@ public sealed partial class BringProjectManifest
         "createdump",
     ];
 
+    private static readonly string[] IgnoredCsprojFileNames =
+    [
+        "BringEngine.csproj",
+        "BringEngine.Tests.csproj",
+        "SimTests.csproj",
+        "BringEditor.csproj",
+        "BringPacker.csproj",
+        "BringRig2D.csproj",
+    ];
+
     private static readonly HashSet<string> NonExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".dll", ".so", ".dylib", ".pdb", ".json", ".bpack", ".bproj", ".txt", ".md",
+        ".dll", ".so", ".dylib", ".pdb", ".json", ".bpack", ".bproj", ".csproj", ".txt", ".md",
         ".hlsl", ".zip", ".png", ".jpg", ".jpeg", ".wav", ".ogg", ".ttf", ".glb",
         ".gltf", ".xml", ".props", ".targets", ".deps", ".runtimeconfig", ".config",
         ".a", ".lib", ".exp", ".sym", ".dsym", ".log",
@@ -58,17 +69,48 @@ public sealed partial class BringProjectManifest
     [JsonPropertyName("game_exe")]
     public string GameExe { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Deprecated v1 manifest key tolerated only during deserialization for backwards compatibility.
+    /// Always discarded on read and omitted on write; Bring Engine always uses canonical <c>assets/</c>.
+    /// </summary>
+    [JsonInclude]
     [JsonPropertyName("assets_dir")]
-    public string AssetsDir { get; set; } = "assets";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    private string? LegacyAssetsDir
+    {
+        get => null;
+        set { }
+    }
 
+    /// <summary>
+    /// Deprecated v1 manifest key tolerated only during deserialization for backwards compatibility.
+    /// Always discarded on read and omitted on write; Bring Engine always uses canonical <c>raw_assets/</c>.
+    /// </summary>
+    [JsonInclude]
     [JsonPropertyName("raw_assets_dir")]
-    public string RawAssetsDir { get; set; } = "raw_assets";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    private string? LegacyRawAssetsDir
+    {
+        get => null;
+        set { }
+    }
+
+    private string _defaultWorkspace = "level";
+    private bool _hasExplicitDefaultWorkspace;
 
     [JsonPropertyName("startup_scene")]
     public string StartupScene { get; set; } = string.Empty;
 
     [JsonPropertyName("default_workspace")]
-    public string DefaultWorkspace { get; set; } = "level";
+    public string DefaultWorkspace
+    {
+        get => _defaultWorkspace;
+        set
+        {
+            _defaultWorkspace = value;
+            _hasExplicitDefaultWorkspace = true;
+        }
+    }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -81,18 +123,59 @@ public sealed partial class BringProjectManifest
         }
 
         string trimmed = raw.Trim();
-        while (trimmed.Length > 0 && (trimmed[0] == 'v' || trimmed[0] == 'V'))
+        if (trimmed.Length > 0 && (trimmed[0] == 'v' || trimmed[0] == 'V'))
         {
-            trimmed = trimmed[1..];
+            trimmed = trimmed[1..].TrimStart();
         }
 
-        return trimmed.Trim();
+        return trimmed;
+    }
+
+    public static bool IsValidEngineVersion(string? normalized)
+    {
+        if (string.IsNullOrEmpty(normalized) || normalized[0] == '.')
+        {
+            return false;
+        }
+
+        bool prevDot = false;
+        for (int i = 0; i < normalized.Length; i++)
+        {
+            char c = normalized[i];
+            bool allowed = (c >= '0' && c <= '9') ||
+                           (c >= 'A' && c <= 'Z') ||
+                           (c >= 'a' && c <= 'z') ||
+                           c == '.' ||
+                           c == '_' ||
+                           c == '+' ||
+                           c == '-';
+            if (!allowed)
+            {
+                return false;
+            }
+
+            if (c == '.')
+            {
+                if (prevDot)
+                {
+                    return false;
+                }
+
+                prevDot = true;
+            }
+            else
+            {
+                prevDot = false;
+            }
+        }
+
+        return true;
     }
 
     public static string FormatTag(string? raw)
     {
         string normalized = NormalizeVersion(raw);
-        return string.IsNullOrEmpty(normalized) ? string.Empty : $"v{normalized}";
+        return IsValidEngineVersion(normalized) ? $"v{normalized}" : string.Empty;
     }
 
     public static bool TryParseSemVer(string? raw, out Version version, out string? preRelease)
@@ -225,21 +308,42 @@ public sealed partial class BringProjectManifest
                 return false;
             }
 
-            parsed.EngineVersion = NormalizeVersion(parsed.EngineVersion);
+            string rawVersion = parsed.EngineVersion ?? string.Empty;
+            parsed.EngineVersion = NormalizeVersion(rawVersion);
+            if (!string.IsNullOrEmpty(parsed.EngineVersion) && !IsValidEngineVersion(parsed.EngineVersion))
+            {
+                error = $"Invalid 'engine_version' '{rawVersion}' in '{bprojPath}' (allowed characters: [0-9A-Za-z._+-], no leading '.' or '..').";
+                return false;
+            }
+
             if (string.IsNullOrWhiteSpace(parsed.Name))
             {
-                parsed.Name = Path.GetFileNameWithoutExtension(bprojPath);
+                error = $"Project manifest (.bproj) '{bprojPath}' is missing a non-empty 'name'.";
+                return false;
             }
 
-            if (string.IsNullOrWhiteSpace(parsed.AssetsDir))
+            parsed.Name = parsed.Name.Trim();
+
+            parsed.ProjectFile = parsed.ProjectFile?.Trim() ?? string.Empty;
+            parsed.GameExe = parsed.GameExe?.Trim() ?? string.Empty;
+            parsed.StartupScene = parsed.StartupScene?.Trim() ?? string.Empty;
+
+            if (parsed._hasExplicitDefaultWorkspace)
             {
-                parsed.AssetsDir = "assets";
-            }
+                if (!TryNormalizeExplicitWorkspace(parsed.DefaultWorkspace, out string normalizedWorkspace))
+                {
+                    error = $"Invalid 'default_workspace' '{parsed.DefaultWorkspace}' in '{bprojPath}' (expected 'level', 'vfx', or 'ui').";
+                    return false;
+                }
 
-            if (string.IsNullOrWhiteSpace(parsed.DefaultWorkspace))
+                parsed.DefaultWorkspace = normalizedWorkspace;
+            }
+            else
             {
                 parsed.DefaultWorkspace = "level";
             }
+
+            StripDeprecatedExtensionKeys(parsed.ExtensionData);
 
             manifest = parsed;
             return true;
@@ -247,6 +351,11 @@ public sealed partial class BringProjectManifest
         catch (JsonException ex)
         {
             error = $"Invalid JSON in '{bprojPath}': {ex.Message}";
+            return false;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            error = $"Access denied reading '{bprojPath}': {ex.Message}";
             return false;
         }
         catch (IOException ex)
@@ -276,16 +385,31 @@ public sealed partial class BringProjectManifest
             manifest.SchemaVersion = CurrentSchemaVersion;
         }
 
-        manifest.EngineVersion = NormalizeVersion(manifest.EngineVersion);
-        if (string.IsNullOrWhiteSpace(manifest.AssetsDir))
+        string rawVersion = manifest.EngineVersion ?? string.Empty;
+        string normalizedVersion = NormalizeVersion(rawVersion);
+        if (!string.IsNullOrEmpty(normalizedVersion) && !IsValidEngineVersion(normalizedVersion))
         {
-            manifest.AssetsDir = "assets";
+            throw new ArgumentException(
+                $"Invalid engine_version '{rawVersion}' (allowed characters: [0-9A-Za-z._+-], no leading '.' or '..').",
+                nameof(manifest));
         }
 
-        if (string.IsNullOrWhiteSpace(manifest.DefaultWorkspace))
+        string trimmedName = manifest.Name?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmedName))
         {
-            manifest.DefaultWorkspace = "level";
+            throw new ArgumentException("Project manifest 'name' must not be empty.", nameof(manifest));
         }
+
+        manifest.EngineVersion = normalizedVersion;
+        manifest.Name = trimmedName;
+        manifest.ProjectFile = manifest.ProjectFile?.Trim() ?? string.Empty;
+        manifest.GameExe = manifest.GameExe?.Trim() ?? string.Empty;
+        manifest.StartupScene = manifest.StartupScene?.Trim() ?? string.Empty;
+        manifest.DefaultWorkspace = TryNormalizeExplicitWorkspace(manifest.DefaultWorkspace, out string normalizedWorkspace)
+            ? normalizedWorkspace
+            : "level";
+
+        StripDeprecatedExtensionKeys(manifest.ExtensionData);
 
         string json = JsonSerializer.Serialize(manifest, WriteOptions) + "\n";
         WriteAllTextAtomic(fullPath, json);
@@ -304,8 +428,7 @@ public sealed partial class BringProjectManifest
             return null;
         }
 
-        Array.Sort(matches, static (a, b) =>
-            StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
+        SortPathsDeterministically(matches);
         return Path.GetFullPath(matches[0]);
     }
 
@@ -354,8 +477,6 @@ public sealed partial class BringProjectManifest
             EngineVersion = engineVersion,
             ProjectFile = relProjectFile,
             GameExe = string.Empty,
-            AssetsDir = "assets",
-            RawAssetsDir = "raw_assets",
             StartupScene = startupScene,
             DefaultWorkspace = "level",
         };
@@ -395,6 +516,141 @@ public sealed partial class BringProjectManifest
         WriteAllTextAtomic(propsPath, xml);
     }
 
+    public static bool TryResolveProjectPath(string projectRoot, string? relativeOrAbsolute, out string fullPath)
+    {
+        fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(relativeOrAbsolute) || relativeOrAbsolute.IndexOf('\0') >= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            string raw = relativeOrAbsolute.Trim();
+            if (!OperatingSystem.IsWindows() && raw.IndexOf('\\') >= 0)
+            {
+                raw = raw.Replace('\\', '/');
+            }
+
+            if (Path.IsPathRooted(raw))
+            {
+                fullPath = Path.GetFullPath(raw);
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(projectRoot) || projectRoot.IndexOf('\0') >= 0)
+            {
+                return false;
+            }
+
+            fullPath = Path.GetFullPath(Path.Combine(projectRoot, raw));
+            return true;
+        }
+        catch
+        {
+            fullPath = string.Empty;
+            return false;
+        }
+    }
+
+    public static bool IsPlatformRunnableFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return false;
+        }
+
+        string fileName = Path.GetFileName(filePath);
+        if (string.IsNullOrEmpty(fileName))
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        string ext = Path.GetExtension(fileName);
+        if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(ext) && NonExecutableExtensions.Contains(ext))
+        {
+            return false;
+        }
+
+        if (fileName.Contains(".so.", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return IsUnixExecutable(filePath);
+    }
+
+    public static bool TryDetectGameCsproj(string projectDir, BringProjectManifest? manifest, out string csprojPath)
+    {
+        csprojPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
+        {
+            return false;
+        }
+
+        string fullDir = BringPaths.NormalizeDirectoryPath(projectDir);
+
+        if (manifest != null &&
+            !string.IsNullOrWhiteSpace(manifest.ProjectFile) &&
+            TryResolveProjectPath(fullDir, manifest.ProjectFile, out string explicitProj) &&
+            explicitProj.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(explicitProj))
+        {
+            csprojPath = explicitProj;
+            return true;
+        }
+
+        string srcDir = Path.Combine(fullDir, "src");
+        if (Directory.Exists(srcDir))
+        {
+            if (TryFindGameCsprojInDirectory(srcDir, out csprojPath))
+            {
+                return true;
+            }
+
+            try
+            {
+                string[] subDirs = Directory.GetDirectories(srcDir);
+                SortPathsDeterministically(subDirs);
+                foreach (string subDir in subDirs)
+                {
+                    string subName = Path.GetFileName(subDir);
+                    if (subName.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                        subName.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                        subName.Equals(".git", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (TryFindGameCsprojInDirectory(subDir, out csprojPath))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                // Ignore transient IO issues
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Ignore unreadable subdirectories
+            }
+        }
+
+        return TryFindGameCsprojInDirectory(fullDir, out csprojPath);
+    }
+
     public static string? DetectGameExe(string projectDir, BringProjectManifest? manifest)
     {
         if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
@@ -404,73 +660,83 @@ public sealed partial class BringProjectManifest
 
         string fullDir = BringPaths.NormalizeDirectoryPath(projectDir);
 
-        if (manifest != null && !string.IsNullOrWhiteSpace(manifest.GameExe))
+        // 1. Explicit game_exe configured in the manifest (must exist and be runnable on current OS)
+        if (manifest != null &&
+            !string.IsNullOrWhiteSpace(manifest.GameExe) &&
+            TryResolveProjectPath(fullDir, manifest.GameExe, out string explicitExe) &&
+            IsPlatformRunnableFile(explicitExe))
         {
-            string candidate = Path.IsPathRooted(manifest.GameExe)
-                ? manifest.GameExe
-                : Path.GetFullPath(Path.Combine(fullDir, manifest.GameExe));
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
+            return explicitExe;
         }
 
+        List<string> expectedStems = BuildExpectedExecutableStems(manifest);
+
+        // 2. Scan dist/ (root, current-OS RID subdirs first, then any other depth-1 subdirs)
         string distDir = Path.Combine(fullDir, "dist");
-        if (!Directory.Exists(distDir))
+        if (Directory.Exists(distDir))
         {
-            return null;
-        }
-
-        string? preferredStem = null;
-        if (manifest != null && !string.IsNullOrWhiteSpace(manifest.ProjectFile))
-        {
-            preferredStem = Path.GetFileNameWithoutExtension(manifest.ProjectFile);
-        }
-
-        List<(string Path, int Depth, bool Preferred)> candidates = [];
-        CollectExeCandidates(distDir, depth: 0, preferredStem, candidates);
-
-        try
-        {
-            foreach (string subDir in Directory.GetDirectories(distDir))
+            List<string> distDirs = [distDir];
+            AddCurrentOsRidSubdirs(distDirs, distDir, tailSubdir: null);
+            try
             {
-                CollectExeCandidates(subDir, depth: 1, preferredStem, candidates);
+                string[] extraSubDirs = Directory.GetDirectories(distDir);
+                SortPathsDeterministically(extraSubDirs);
+                foreach (string subDir in extraSubDirs)
+                {
+                    string subName = Path.GetFileName(subDir);
+                    if (IsForeignOsRidDirectory(subName))
+                    {
+                        continue;
+                    }
+
+                    if (!distDirs.Contains(subDir, BringPaths.PathComparer))
+                    {
+                        distDirs.Add(subDir);
+                    }
+                }
             }
-        }
-        catch (IOException)
-        {
-            // Ignore transient IO issues when scanning dist/
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Ignore unreadable subdirectories
-        }
-
-        if (candidates.Count == 0)
-        {
-            return null;
-        }
-
-        candidates.Sort(static (a, b) =>
-        {
-            int prefCmp = b.Preferred.CompareTo(a.Preferred);
-            if (prefCmp != 0)
+            catch (IOException)
             {
-                return prefCmp;
+                // Ignore transient IO issues when scanning dist/
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Ignore unreadable subdirectories
             }
 
-            int depthCmp = a.Depth.CompareTo(b.Depth);
-            if (depthCmp != 0)
+            if (TryFindRunnableInDirectories(distDirs, expectedStems, out string distExe))
             {
-                return depthCmp;
+                return distExe;
             }
+        }
 
-            return StringComparer.OrdinalIgnoreCase.Compare(
-                Path.GetFileName(a.Path),
-                Path.GetFileName(b.Path));
-        });
+        // 3. Fallback: dotnet publish -c Release -r <rid> outputs under bin/Release/net10.0/<rid>/publish
+        List<string> publishDirs = [];
+        if (TryDetectGameCsproj(fullDir, manifest, out string csprojPath))
+        {
+            string? csprojDir = Path.GetDirectoryName(csprojPath);
+            if (!string.IsNullOrWhiteSpace(csprojDir))
+            {
+                string csprojBinPublish = Path.Combine(csprojDir, "bin", "Release", "net10.0");
+                if (Directory.Exists(csprojBinPublish))
+                {
+                    AddCurrentOsRidSubdirs(publishDirs, csprojBinPublish, tailSubdir: "publish");
+                }
+            }
+        }
 
-        return candidates[0].Path;
+        string rootBinPublish = Path.Combine(fullDir, "bin", "Release", "net10.0");
+        if (Directory.Exists(rootBinPublish))
+        {
+            AddCurrentOsRidSubdirs(publishDirs, rootBinPublish, tailSubdir: "publish");
+        }
+
+        if (publishDirs.Count > 0 && TryFindRunnableInDirectories(publishDirs, expectedStems, out string publishExe))
+        {
+            return publishExe;
+        }
+
+        return null;
     }
 
     public static void WriteAllTextAtomic(string targetPath, string content)
@@ -514,12 +780,251 @@ public sealed partial class BringProjectManifest
         return data;
     }
 
-    private static void CollectExeCandidates(
-        string dir,
-        int depth,
-        string? preferredStem,
-        List<(string Path, int Depth, bool Preferred)> candidates)
+    private static bool TryNormalizeExplicitWorkspace(string? raw, out string normalized)
     {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            normalized = "level";
+            return false;
+        }
+
+        string trimmed = raw.Trim();
+        if (trimmed.Equals("level", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = "level";
+            return true;
+        }
+
+        if (trimmed.Equals("vfx", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = "vfx";
+            return true;
+        }
+
+        if (trimmed.Equals("ui", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = "ui";
+            return true;
+        }
+
+        normalized = "level";
+        return false;
+    }
+
+    private static void StripDeprecatedExtensionKeys(Dictionary<string, JsonElement>? extensionData)
+    {
+        if (extensionData == null || extensionData.Count == 0)
+        {
+            return;
+        }
+
+        List<string>? toRemove = null;
+        foreach (string key in extensionData.Keys)
+        {
+            if (key.Equals("assets_dir", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("raw_assets_dir", StringComparison.OrdinalIgnoreCase))
+            {
+                toRemove ??= [];
+                toRemove.Add(key);
+            }
+        }
+
+        if (toRemove != null)
+        {
+            foreach (string key in toRemove)
+            {
+                extensionData.Remove(key);
+            }
+        }
+    }
+
+    private static List<string> BuildExpectedExecutableStems(BringProjectManifest? manifest)
+    {
+        List<string> stems = [];
+        if (manifest == null)
+        {
+            return stems;
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.ProjectFile))
+        {
+            string projFile = manifest.ProjectFile.Replace('\\', '/');
+            string projStem = Path.GetFileNameWithoutExtension(projFile).Trim();
+            AddUniqueStem(stems, projStem);
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.Name))
+        {
+            string rawName = manifest.Name.Trim();
+            AddUniqueStem(stems, rawName);
+
+            string compactName = StripWhitespace(rawName);
+            AddUniqueStem(stems, compactName);
+        }
+
+        return stems;
+    }
+
+    private static void AddUniqueStem(List<string> stems, string candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return;
+        }
+
+        foreach (string existing in stems)
+        {
+            if (existing.Equals(candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        stems.Add(candidate);
+    }
+
+    private static string StripWhitespace(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            if (!char.IsWhiteSpace(c))
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AddCurrentOsRidSubdirs(List<string> dirs, string rootDir, string? tailSubdir)
+    {
+        Architecture arch = RuntimeInformation.OSArchitecture;
+        if (OperatingSystem.IsWindows())
+        {
+            if (arch == Architecture.Arm64)
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "win-arm64", tailSubdir));
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "win-x64", tailSubdir));
+            }
+            else
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "win-x64", tailSubdir));
+            }
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            if (arch == Architecture.Arm64)
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "osx-arm64", tailSubdir));
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "osx-x64", tailSubdir));
+            }
+            else
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "osx-x64", tailSubdir));
+            }
+        }
+        else
+        {
+            if (arch == Architecture.Arm64)
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "linux-arm64", tailSubdir));
+            }
+            else
+            {
+                AddDirectoryIfExists(dirs, CombineOptionalTail(rootDir, "linux-x64", tailSubdir));
+            }
+        }
+    }
+
+    private static string CombineOptionalTail(string rootDir, string rid, string? tailSubdir)
+    {
+        return tailSubdir == null
+            ? Path.Combine(rootDir, rid)
+            : Path.Combine(rootDir, rid, tailSubdir);
+    }
+
+    private static bool IsForeignOsRidDirectory(string dirName)
+    {
+        if (string.IsNullOrEmpty(dirName))
+        {
+            return false;
+        }
+
+        Architecture arch = RuntimeInformation.OSArchitecture;
+        if (OperatingSystem.IsWindows())
+        {
+            return MatchesRidDirectoryName(dirName, "linux-x64") ||
+                   MatchesRidDirectoryName(dirName, "linux-arm64") ||
+                   MatchesRidDirectoryName(dirName, "osx-arm64") ||
+                   MatchesRidDirectoryName(dirName, "osx-x64") ||
+                   (arch != Architecture.Arm64 && MatchesRidDirectoryName(dirName, "win-arm64"));
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return MatchesRidDirectoryName(dirName, "win-x64") ||
+                   MatchesRidDirectoryName(dirName, "win-arm64") ||
+                   MatchesRidDirectoryName(dirName, "linux-x64") ||
+                   MatchesRidDirectoryName(dirName, "linux-arm64") ||
+                   (arch != Architecture.Arm64 && MatchesRidDirectoryName(dirName, "osx-arm64"));
+        }
+
+        return MatchesRidDirectoryName(dirName, "win-x64") ||
+               MatchesRidDirectoryName(dirName, "win-arm64") ||
+               MatchesRidDirectoryName(dirName, "osx-arm64") ||
+               MatchesRidDirectoryName(dirName, "osx-x64") ||
+               (arch == Architecture.Arm64
+                   ? MatchesRidDirectoryName(dirName, "linux-x64")
+                   : MatchesRidDirectoryName(dirName, "linux-arm64"));
+    }
+
+    private static bool MatchesRidDirectoryName(string dirName, string rid)
+    {
+        return dirName.Equals(rid, StringComparison.OrdinalIgnoreCase) ||
+               dirName.EndsWith($"-{rid}", StringComparison.OrdinalIgnoreCase) ||
+               dirName.EndsWith($"_{rid}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AddDirectoryIfExists(List<string> dirs, string dir)
+    {
+        if (Directory.Exists(dir) && !dirs.Contains(dir, BringPaths.PathComparer))
+        {
+            dirs.Add(dir);
+        }
+    }
+
+    private static bool TryFindRunnableInDirectories(List<string> searchDirs, List<string> expectedStems, out string exePath)
+    {
+        exePath = string.Empty;
+
+        // Pass 1: Prefer a runnable binary matching the expected stem derived from ProjectFile or Name
+        if (expectedStems.Count > 0)
+        {
+            foreach (string dir in searchDirs)
+            {
+                if (TryFindRunnableInDirectory(dir, expectedStems, out exePath))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Pass 2: Fall back to the first runnable non-tool binary
+        foreach (string dir in searchDirs)
+        {
+            if (TryFindRunnableInDirectory(dir, expectedStems: null, out exePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryFindRunnableInDirectory(string dir, List<string>? expectedStems, out string exePath)
+    {
+        exePath = string.Empty;
         string[] files;
         try
         {
@@ -527,53 +1032,104 @@ public sealed partial class BringProjectManifest
         }
         catch (IOException)
         {
-            return;
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
-            return;
+            return false;
         }
 
+        SortPathsDeterministically(files);
         foreach (string file in files)
         {
             string fileName = Path.GetFileName(file);
-            string ext = Path.GetExtension(fileName);
             string stem = Path.GetFileNameWithoutExtension(fileName);
-
-            if (OperatingSystem.IsWindows())
-            {
-                if (!ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-            }
-            else
-            {
-                if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (!string.IsNullOrEmpty(ext) && NonExecutableExtensions.Contains(ext))
-                {
-                    continue;
-                }
-
-                if (!IsUnixExecutable(file))
-                {
-                    continue;
-                }
-            }
-
-            if (IsSkippedToolOrTestExecutable(stem))
+            if (IsSkippedToolOrTestExecutable(stem) ||
+                IsSkippedToolOrTestExecutable(fileName) ||
+                !IsPlatformRunnableFile(file))
             {
                 continue;
             }
 
-            bool preferred = !string.IsNullOrWhiteSpace(preferredStem) &&
-                             stem.Equals(preferredStem, StringComparison.OrdinalIgnoreCase);
-            candidates.Add((Path.GetFullPath(file), depth, preferred));
+            if (expectedStems != null)
+            {
+                string matchStem = OperatingSystem.IsWindows() ? stem : fileName;
+                bool matched = false;
+                foreach (string expected in expectedStems)
+                {
+                    if (matchStem.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched)
+                {
+                    continue;
+                }
+            }
+
+            exePath = Path.GetFullPath(file);
+            return true;
         }
+
+        return false;
+    }
+
+    private static bool TryFindGameCsprojInDirectory(string dir, out string csprojPath)
+    {
+        csprojPath = string.Empty;
+        try
+        {
+            string[] files = Directory.GetFiles(dir, "*.csproj", SearchOption.TopDirectoryOnly);
+            SortPathsDeterministically(files);
+
+            foreach (string file in files)
+            {
+                string fileName = Path.GetFileName(file);
+                string stem = Path.GetFileNameWithoutExtension(fileName);
+                if (IsIgnoredCsproj(fileName) || IsSkippedToolOrTestExecutable(stem))
+                {
+                    continue;
+                }
+
+                csprojPath = Path.GetFullPath(file);
+                return true;
+            }
+        }
+        catch (IOException)
+        {
+            // Ignore transient IO issues
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Ignore unreadable directories
+        }
+
+        return false;
+    }
+
+    private static bool IsIgnoredCsproj(string fileName)
+    {
+        foreach (string ignored in IgnoredCsprojFileNames)
+        {
+            if (fileName.Equals(ignored, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void SortPathsDeterministically(string[] paths)
+    {
+        Array.Sort(paths, static (a, b) =>
+        {
+            int cmp = StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b));
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a, b);
+        });
     }
 
     private static bool IsUnixExecutable(string path)
@@ -631,17 +1187,46 @@ public sealed partial class BringProjectManifest
         if (Directory.Exists(srcDir))
         {
             candidates.AddRange(Directory.GetFiles(srcDir, "*.csproj", SearchOption.TopDirectoryOnly));
+            try
+            {
+                string[] subDirs = Directory.GetDirectories(srcDir);
+                SortPathsDeterministically(subDirs);
+                foreach (string subDir in subDirs)
+                {
+                    string subName = Path.GetFileName(subDir);
+                    if (subName.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                        subName.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                        subName.Equals(".git", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    candidates.AddRange(Directory.GetFiles(subDir, "*.csproj", SearchOption.TopDirectoryOnly));
+                }
+            }
+            catch (IOException)
+            {
+                // Ignore transient IO issues
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Ignore unreadable subdirectories
+            }
         }
 
         candidates.AddRange(Directory.GetFiles(projectDir, "*.csproj", SearchOption.TopDirectoryOnly));
         candidates.Sort(static (a, b) =>
-            StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
+        {
+            int cmp = StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b));
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a, b);
+        });
 
         string? fallback = null;
         foreach (string csproj in candidates)
         {
-            string stem = Path.GetFileNameWithoutExtension(csproj);
-            if (IsSkippedToolOrTestExecutable(stem))
+            string fileName = Path.GetFileName(csproj);
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            if (IsIgnoredCsproj(fileName) || IsSkippedToolOrTestExecutable(stem))
             {
                 continue;
             }
@@ -766,13 +1351,37 @@ public sealed partial class BringProjectManifest
 
         try
         {
+            // Prefer canonical assets/scenes/*.blevel.json (with main.blevel.json first if present)
+            string scenesDir = Path.Combine(assetsDir, "scenes");
+            if (Directory.Exists(scenesDir))
+            {
+                string[] canonicalScenes = Directory.GetFiles(scenesDir, "*.blevel.json", SearchOption.TopDirectoryOnly);
+                if (canonicalScenes.Length > 0)
+                {
+                    SortPathsDeterministically(canonicalScenes);
+                    foreach (string scene in canonicalScenes)
+                    {
+                        if (Path.GetFileName(scene).Equals("main.blevel.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return ToRelativeForwardSlash(projectDir, scene);
+                        }
+                    }
+
+                    return ToRelativeForwardSlash(projectDir, canonicalScenes[0]);
+                }
+            }
+
             string[] levels = Directory.GetFiles(assetsDir, "*.blevel.json", SearchOption.AllDirectories);
             if (levels.Length == 0)
             {
                 return string.Empty;
             }
 
-            Array.Sort(levels, StringComparer.OrdinalIgnoreCase);
+            Array.Sort(levels, static (a, b) =>
+            {
+                int cmp = StringComparer.OrdinalIgnoreCase.Compare(a, b);
+                return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a, b);
+            });
             return ToRelativeForwardSlash(projectDir, levels[0]);
         }
         catch

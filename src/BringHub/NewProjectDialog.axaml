@@ -17,9 +17,10 @@
                    FontSize="19"
                    FontWeight="SemiBold"
                    Foreground="{StaticResource TextPrimaryBrush}" />
-        <TextBlock Text="Generates a ready-to-build .bproj, starter .blevel.json scene, and .bring-sdk.props."
+        <TextBlock Text="Generates a canonical 3-folder project (raw_assets/, assets/, bundles/), .bproj manifest, starter scene, and .bring-sdk.props."
                    FontSize="12.5"
-                   Foreground="{StaticResource TextSecondaryBrush}" />
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   TextWrapping="Wrap" />
       </StackPanel>
 
       <!-- Project Name -->

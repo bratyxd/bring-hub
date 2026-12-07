@@ -64,7 +64,7 @@ public sealed class HubStateStore
     private static readonly HashSet<string> SkippedScanDirs = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", ".hg", ".svn", ".vs", ".vscode", ".idea",
-        "bin", "obj", "dist", "node_modules", "assets", "raw_assets", "TestResults",
+        "bin", "obj", "build", "dist", "node_modules", "assets", "raw_assets", "bundles", "TestResults",
     };
 
     private readonly BringPaths _paths;

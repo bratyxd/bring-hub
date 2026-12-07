@@ -44,12 +44,25 @@ public sealed class EditorLauncherService
             return new LaunchResult(LaunchOutcome.Error, resolveErr);
         }
 
-        string tag = !string.IsNullOrWhiteSpace(overrideTag)
-            ? BringProjectManifest.FormatTag(overrideTag)
-            : BringProjectManifest.FormatTag(manifest!.EngineVersion);
+        string rawVersion = !string.IsNullOrWhiteSpace(overrideTag)
+            ? overrideTag
+            : manifest!.EngineVersion;
+        string tag = BringProjectManifest.FormatTag(rawVersion);
 
         if (string.IsNullOrWhiteSpace(tag))
         {
+            if (!string.IsNullOrWhiteSpace(rawVersion))
+            {
+                error = $"Invalid engine_version '{rawVersion}' for project '{manifest!.Name}'.";
+                return new LaunchResult(
+                    LaunchOutcome.Error,
+                    error,
+                    RequiredTag: null,
+                    ProjectDir: projectDir,
+                    BprojPath: bprojPath,
+                    Manifest: manifest);
+            }
+
             error = $"Project '{manifest!.Name}' does not specify an engine_version. Select an installed engine version in Bring Hub.";
             return new LaunchResult(
                 LaunchOutcome.MissingSdk,
@@ -181,16 +194,12 @@ public sealed class EditorLauncherService
             args.Add(manifest.DefaultWorkspace.Trim());
         }
 
-        if (!string.IsNullOrWhiteSpace(manifest.StartupScene))
+        if (!string.IsNullOrWhiteSpace(manifest.StartupScene) &&
+            BringProjectManifest.TryResolveProjectPath(projectDir, manifest.StartupScene, out string scenePath) &&
+            File.Exists(scenePath))
         {
-            string scenePath = Path.IsPathRooted(manifest.StartupScene)
-                ? manifest.StartupScene
-                : Path.GetFullPath(Path.Combine(projectDir, manifest.StartupScene));
-            if (File.Exists(scenePath))
-            {
-                args.Add("--open");
-                args.Add(scenePath);
-            }
+            args.Add("--open");
+            args.Add(scenePath);
         }
 
         string? gameExe = BringProjectManifest.DetectGameExe(projectDir, manifest);
@@ -209,7 +218,10 @@ public sealed class EditorLauncherService
         string? exePath = BringProjectManifest.DetectGameExe(projectDir, manifest);
         if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
         {
-            error = $"No built game executable found under '{projectDir}' (expected {manifest.GameExe} or dist/).";
+            string expectedHint = !string.IsNullOrWhiteSpace(manifest.GameExe)
+                ? $"expected {manifest.GameExe} or dist/"
+                : "expected a published executable under dist/";
+            error = $"No built game executable found under '{projectDir}' ({expectedHint}).";
             return false;
         }
 

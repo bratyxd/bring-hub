@@ -425,45 +425,53 @@
                 <DataTemplate x:DataType="vm:InstalledSdkViewModel">
                   <Border Classes="card">
                     <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="8" ColumnSpacing="14">
-                      <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                      <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Tag}"
                                    FontSize="16"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource TextPrimaryBrush}"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   Margin="0,2,9,2" />
 
-                        <Border Classes="pill pill-green" IsVisible="{Binding HasSdk}">
+                        <Border Classes="pill pill-green" IsVisible="{Binding HasSdk}" Margin="0,2,8,2">
                           <TextBlock Text="{Binding SdkBadgeText}"
                                      FontSize="11"
                                      FontWeight="SemiBold"
                                      Foreground="{StaticResource GreenTextBrush}" />
                         </Border>
-                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasSdk}">
+                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasSdk}" Margin="0,2,8,2">
                           <TextBlock Text="{Binding SdkBadgeText}"
                                      FontSize="11"
                                      FontWeight="SemiBold"
                                      Foreground="{StaticResource AmberBrush}" />
                         </Border>
 
-                        <Border Classes="pill pill-green" IsVisible="{Binding HasEditor}">
+                        <Border Classes="pill pill-green" IsVisible="{Binding HasEditor}" Margin="0,2,8,2">
                           <TextBlock Text="{Binding EditorBadgeText}"
                                      FontSize="11"
                                      FontWeight="SemiBold"
                                      Foreground="{StaticResource GreenTextBrush}" />
                         </Border>
-                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasEditor}">
+                        <Border Classes="pill pill-amber" IsVisible="{Binding !HasEditor}" Margin="0,2,8,2">
                           <TextBlock Text="{Binding EditorBadgeText}"
                                      FontSize="11"
                                      FontWeight="SemiBold"
                                      Foreground="{StaticResource AmberBrush}" />
                         </Border>
 
-                        <Border Classes="pill pill-muted">
+                        <Border Classes="pill pill-cyan" IsVisible="{Binding HasPacker}" Margin="0,2,8,2">
+                          <TextBlock Text="{Binding PackerBadgeText}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{StaticResource CyanTextBrush}" />
+                        </Border>
+
+                        <Border Classes="pill pill-muted" Margin="0,2,8,2">
                           <TextBlock Text="{Binding SizeText}"
                                      FontSize="11"
                                      Foreground="{StaticResource TextSecondaryBrush}" />
                         </Border>
-                      </StackPanel>
+                      </WrapPanel>
 
                       <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Classes="primary"

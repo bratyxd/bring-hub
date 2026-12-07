@@ -35,19 +35,21 @@ public sealed class CliAndLauncherTests
             bringHomeOverride: tmp.CreateSubDir("bring"),
             hubStateDirOverride: tmp.CreateSubDir("state"));
 
-        // Install fake SDK + BringEditor v0.18.0
-        string sdkDir = paths.GetSdkDir("v0.18.0");
+        // Install fake SDK + BringEditor v0.20.0 (with sibling BringPacker)
+        string sdkDir = paths.GetSdkDir("v0.20.0");
         Directory.CreateDirectory(Path.Combine(sdkDir, "src", "BringEngine"));
         File.WriteAllText(Path.Combine(sdkDir, "src", "BringEngine", "BringEngine.csproj"), "<Project />");
-        Directory.CreateDirectory(paths.GetEditorDir("v0.18.0"));
-        File.WriteAllText(paths.GetEditorExePath("v0.18.0"), "stub");
+        Directory.CreateDirectory(paths.GetEditorDir("v0.20.0"));
+        File.WriteAllText(paths.GetEditorExePath("v0.20.0"), "stub");
+        File.WriteAllText(paths.GetPackerExePath("v0.20.0"), "stub");
 
         string projDir = tmp.CreateSubDir("my-game");
         string bprojPath = Path.Combine(projDir, "MyGame.bproj");
         BringProjectManifest.SaveAtomic(bprojPath, new BringProjectManifest
         {
             Name = "My Game",
-            EngineVersion = "0.18.0",
+            EngineVersion = "0.20.0",
+            StartupScene = "assets/scenes/main.blevel.json",
         });
 
         ProcessStartInfo? capturedPsi = null;
@@ -63,7 +65,7 @@ public sealed class CliAndLauncherTests
         Assert.True(fastLaunched);
         Assert.Equal(LaunchOutcome.Launched, result.Outcome);
         Assert.NotNull(capturedPsi);
-        Assert.Equal(paths.GetEditorExePath("v0.18.0"), capturedPsi!.FileName);
+        Assert.Equal(paths.GetEditorExePath("v0.20.0"), capturedPsi!.FileName);
         Assert.False(capturedPsi.UseShellExecute);
         Assert.True(capturedPsi.CreateNoWindow);
         Assert.Single(capturedPsi.ArgumentList);
@@ -108,6 +110,11 @@ public sealed class CliAndLauncherTests
         Assert.False(CliDispatcher.TryFastLaunch(bprojPath, stateStore, launcher, out LaunchResult missingEditor));
         Assert.Equal(LaunchOutcome.MissingEditor, missingEditor.Outcome);
         Assert.Equal("v0.25.0", missingEditor.RequiredTag);
+
+        // Invalid override tag returns LaunchOutcome.Error (not MissingSdk)
+        LaunchResult invalidOverride = launcher.LaunchEditorForProject(bprojPath, overrideTag: "../evil", out string invalidErr);
+        Assert.Equal(LaunchOutcome.Error, invalidOverride.Outcome);
+        Assert.Contains("Invalid engine_version", invalidErr);
     }
 
     [Fact]
@@ -115,14 +122,14 @@ public sealed class CliAndLauncherTests
     {
         using var tmp = new TempDirScope();
         string projDir = tmp.CreateSubDir("legacy-proj");
-        string scenePath = tmp.WriteFile(Path.Combine("legacy-proj", "assets", "levels", "arena.blevel.json"), "{}");
+        string scenePath = tmp.WriteFile(Path.Combine("legacy-proj", "assets", "scenes", "arena.blevel.json"), "{}");
         string exePath = tmp.CreateFakeExecutable(Path.Combine("legacy-proj", "dist", "LegacyProj"));
 
         var manifest = new BringProjectManifest
         {
             Name = "Legacy Proj",
             EngineVersion = "0.17.0",
-            StartupScene = "assets/levels/arena.blevel.json",
+            StartupScene = "assets/scenes/arena.blevel.json",
             DefaultWorkspace = "vfx",
         };
 
